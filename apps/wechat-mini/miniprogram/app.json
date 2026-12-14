@@ -12,9 +12,9 @@
     "pages/orders/index",
     "pages/orders/detail",
     "pages/profile/index",
-    "pages/workbench/index",
     "pages/login/index",
-    "pages/profile/edit"
+    "pages/profile/edit",
+    "pages/legal/index"
   ],
   "window": {
     "navigationBarTitleText": "灵狸护家 · 家庭服务",

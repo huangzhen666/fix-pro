@@ -168,3 +168,5 @@ body {
   width: 420px;
   box-shadow: 0 20px 60px rgb(104 48 22 / 14%);
 }
+
+.work-order-issue-note{margin-top:6px;padding:6px 10px;background:#eff5fa;border-radius:6px;color:#204f76;font-size:12px;white-space:normal;overflow-wrap:anywhere}.work-order-updated{font-size:11px;color:#667085;margin-top:5px}.work-order-actions{flex-wrap:wrap}

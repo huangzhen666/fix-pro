@@ -35,5 +35,5 @@ export function deleteAddress(id: string) {
 }
 
 export function formatAddress(address: CustomerAddress) {
-  return `${address.city}${address.detailAddress}${address.buildingDoor}`
+  return [address.city,address.detailAddress,address.buildingDoor].filter(Boolean).join(' ')
 }

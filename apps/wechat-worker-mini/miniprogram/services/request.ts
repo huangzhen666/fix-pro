@@ -62,10 +62,10 @@ export function request<T>(options: WechatMiniprogram.RequestOption): Promise<T>
   })
 }
 
-export function upload<T>(path: string, filePath: string): Promise<T> {
+export function upload<T>(path: string, filePath: string, onProgress?: (progress: number) => void): Promise<T> {
   const token = wx.getStorageSync<string>('fixpro.worker.accessToken')
   return new Promise((resolve, reject) => {
-    wx.uploadFile({
+    const task = wx.uploadFile({
       url: `${getApiBaseUrl()}${path}`,
       filePath,
       name: 'file',
@@ -87,7 +87,8 @@ export function upload<T>(path: string, filePath: string): Promise<T> {
           reject(new Error('上传响应解析失败'))
         }
       },
-      fail: reject,
+      fail: error => reject(new Error(error.errMsg || '上传失败，请重试')),
     })
+    if (onProgress) task.onProgressUpdate(event => onProgress(event.progress))
   })
 }

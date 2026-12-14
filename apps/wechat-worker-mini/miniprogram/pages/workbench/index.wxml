@@ -1,16 +1,17 @@
 <view class="page">
-  <view class="hero card">
-    <view class="eyebrow">灵狸护家 · 师傅工作台</view>
-    <view class="title">今天，把每一单做好</view>
-    <view class="muted">作业签到、进度更新和完工凭证将在此完成</view>
+  <view class="workbench-heading"><view class="heading">师傅工作台</view><view class="muted">及时处理待办，按时上门服务</view></view>
+  <view wx:if="{{loading && !summary.length}}" class="state">正在加载待办…</view>
+  <view wx:if="{{error}}" class="card error">{{error}}<button bindtap="load">重新加载</button></view>
+  <view wx:if="{{summary.length}}" class="card summary-grid">
+    <button wx:for="{{summary}}" wx:key="key" class="summary-item" data-key="{{item.key}}" bindtap="openFilter"><view class="count">{{item.value}}</view><view class="count-label">{{item.label}}</view></button>
   </view>
-  <view class="card">
-    <view class="section-title">今日待办</view>
-    <view class="summary-grid">
-      <view wx:for="{{summary}}" wx:key="label" class="summary-item">
-        <view class="value">{{item.value}}</view>
-        <view class="muted">{{item.label}}</view>
-      </view>
-    </view>
+  <view class="row todo-heading"><text class="section-title">近期需要处理</text><button class="all-orders" data-key="" bindtap="openFilter">全部工单 ›</button></view>
+  <view wx:if="{{!loading && !error && !todos.length}}" class="card state">当前没有需要处理的工单</view>
+  <view wx:for="{{todos}}" wx:key="id" class="card todo" data-id="{{item.id}}" bindtap="open">
+    <view class="row"><text class="service-name">{{item.serviceTitle}}</text><text class="status">{{item.statusText}}</text></view>
+    <view class="appointment">{{item.appointmentDateText}} {{item.appointmentSlotLabel}}</view>
+    <view class="muted address">{{item.serviceAddress || '地址待确认'}}</view>
+    <view wx:if="{{item.cancellationPending}}" class="alert">客户申请取消，请与调度核对。</view><view wx:if="{{item.demandUpdated}}" class="muted">客户更新了备注</view><view wx:if="{{item.scheduleNotice}}" class="alert">{{item.scheduleNotice}}</view><view wx:if="{{item.nextAction}}" class="muted next-action">{{item.nextAction}}</view>
+    <view wx:if="{{item.acceptanceReminder}}" class="alert">{{item.acceptanceReminder}}</view>
   </view>
 </view>

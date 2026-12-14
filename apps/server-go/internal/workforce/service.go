@@ -81,6 +81,7 @@ type HistoryEntry struct {
 type Candidate struct {
 	Worker
 	MatchedSkills        []string `json:"matchedSkills"`
+	MissingSkills        []string `json:"missingSkills"`
 	MatchedSkillCount    int      `json:"matchedSkillCount"`
 	RequiredSkillCount   int      `json:"requiredSkillCount"`
 	AllSkillsMatched     bool     `json:"allSkillsMatched"`
@@ -844,16 +845,17 @@ func (s *Service) Candidates(ctx context.Context, p auth.Principal, workOrderID,
            COUNT(DISTINCT CASE WHEN req.skill_id IS NOT NULL THEN req.skill_id END),
            COALESCE((SELECT string_agg(t.name,'、' ORDER BY t.sort_order,t.id) FROM worker_trade_assignment ta JOIN worker_trade t ON t.org_id=ta.org_id AND t.id=ta.trade_id WHERE ta.org_id=e.org_id AND ta.worker_id=e.id),'') AS trade_names,
            COALESCE((SELECT string_agg(k.name,'、' ORDER BY k.sort_order,k.id) FROM worker_skill_assignment sa JOIN worker_skill k ON k.org_id=sa.org_id AND k.id=sa.skill_id WHERE sa.org_id=e.org_id AND sa.worker_id=e.id),'') AS skill_names,
-           NOT EXISTS (SELECT 1 FROM work_order busy JOIN work_order target ON target.org_id=busy.org_id AND target.id=$2 WHERE busy.org_id=e.org_id AND busy.assignee_id=e.id AND busy.appointment_at::date=target.appointment_at::date AND busy.appointment_slot=target.appointment_slot AND busy.status NOT IN ('FINISHED','CANCELLED')) AS appointment_available
+           COALESCE((SELECT string_agg(k.name,'、' ORDER BY k.sort_order,k.id) FROM required r JOIN worker_skill k ON k.org_id=e.org_id AND k.id=r.skill_id
+            WHERE NOT EXISTS (SELECT 1 FROM worker_skill_assignment a WHERE a.org_id=e.org_id AND a.worker_id=e.id AND a.skill_id=r.skill_id)),'') AS missing_skills,
+           NOT EXISTS (SELECT 1 FROM work_order busy JOIN work_order target ON target.org_id=busy.org_id AND target.id=$2 WHERE busy.org_id=e.org_id AND busy.assignee_id=e.id AND (busy.appointment_at AT TIME ZONE 'Asia/Shanghai')::date=(target.appointment_at AT TIME ZONE 'Asia/Shanghai')::date AND busy.id<>target.id AND busy.appointment_slot=target.appointment_slot AND busy.status NOT IN ('FINISHED','FINISHED_WITH_REVIEW_EXCEPTION','CANCELLED')) AS appointment_available
     FROM employee_account e CROSS JOIN required_count rc
-    LEFT JOIN work_order w2 ON w2.org_id=e.org_id AND w2.assignee_id=e.id AND w2.status NOT IN ('FINISHED','CANCELLED')
+    LEFT JOIN work_order w2 ON w2.org_id=e.org_id AND w2.assignee_id=e.id AND w2.status NOT IN ('FINISHED','FINISHED_WITH_REVIEW_EXCEPTION','CANCELLED')
     LEFT JOIN worker_skill_assignment wa ON wa.org_id=e.org_id AND wa.worker_id=e.id
     LEFT JOIN required req ON req.skill_id=wa.skill_id
     WHERE e.org_id=$1 AND e.role='WORKER' AND e.status='ACTIVE' AND e.deleted_at IS NULL
       AND ($3=0 OR EXISTS (SELECT 1 FROM worker_trade_assignment fta WHERE fta.org_id=e.org_id AND fta.worker_id=e.id AND fta.trade_id=$3))
       AND ($4=0 OR EXISTS (SELECT 1 FROM worker_skill_assignment fsa WHERE fsa.org_id=e.org_id AND fsa.worker_id=e.id AND fsa.skill_id=$4))
     GROUP BY e.id,e.worker_no,e.display_name,e.mobile,e.status,e.version,rc.total
-    HAVING rc.total=0 OR COUNT(DISTINCT CASE WHEN req.skill_id IS NOT NULL THEN req.skill_id END)>0
     ORDER BY appointment_available DESC,COUNT(DISTINCT CASE WHEN req.skill_id IS NOT NULL THEN req.skill_id END) DESC,COUNT(DISTINCT w2.id),e.display_name`, p.OrgID, workOrderID, tradeID, skillID)
 	if e != nil {
 		return nil, e
@@ -864,8 +866,8 @@ func (s *Service) Candidates(ctx context.Context, p auth.Principal, workOrderID,
 		var id int64
 		var mobile string
 		var x Candidate
-		var tradeNames, skillNames string
-		if e = rows.Scan(&id, &x.WorkerNo, &x.DisplayName, &mobile, &x.Status, &x.Version, &x.OpenWorkOrderCount, &x.RequiredSkillCount, &x.MatchedSkillCount, &tradeNames, &skillNames, &x.AppointmentAvailable); e != nil {
+		var tradeNames, skillNames, missingSkills string
+		if e = rows.Scan(&id, &x.WorkerNo, &x.DisplayName, &mobile, &x.Status, &x.Version, &x.OpenWorkOrderCount, &x.RequiredSkillCount, &x.MatchedSkillCount, &tradeNames, &skillNames, &missingSkills, &x.AppointmentAvailable); e != nil {
 			return nil, e
 		}
 		if tradeNames != "" {
@@ -876,7 +878,10 @@ func (s *Service) Candidates(ctx context.Context, p auth.Principal, workOrderID,
 		}
 		x.ID = fmt.Sprint(id)
 		x.MobileMasked = mask(mobile)
-		x.AllSkillsMatched = x.RequiredSkillCount > 0 && x.MatchedSkillCount == x.RequiredSkillCount
+		x.AllSkillsMatched = x.MatchedSkillCount == x.RequiredSkillCount
+		if missingSkills != "" {
+			x.MissingSkills = strings.Split(missingSkills, "、")
+		}
 		out = append(out, x)
 	}
 	return out, rows.Err()

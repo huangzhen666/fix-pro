@@ -15,9 +15,6 @@ const items = [
   { key: '/workers', label: '师傅管理', permission: 'worker.view' },
   { key: '/worker-skills', label: '工种与技能', permission: 'worker.skill.view' },
   { key: '/customers', label: '用户管理', permission: 'customer.view' },
-  { key: '/inventory', label: '材料库存', permission: 'catalog.sku.view' },
-  { key: '/after-sales', label: '售后质保', permission: 'fulfillment.view' },
-  { key: '/enterprises', label: '企业合同', permission: 'order.view' },
   { key: '/settings/users', label: '后台用户', permission: 'admin.user.view' },
   { key: '/settings/roles', label: '角色与权限', permission: 'admin.role.view' },
 ]

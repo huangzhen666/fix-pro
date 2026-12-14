@@ -7,10 +7,11 @@ import { createOrder } from '../../services/orders'
 import { formatAddress, listAddresses, type CustomerAddress } from '../../services/addresses'
 import { mediaUrl } from '../../services/presentation'
 import { demandFilled, type DemandDraftItem } from '../../services/demand'
+import { legalActionsAvailable } from '../../services/legal-config'
 
 const checkoutItemsStorageKey = 'fixpro.checkoutCartItemIds'
 type AppointmentDateOption = { value: string; label: string; selected: boolean }
-type AppointmentSlotOption = { value: string; label: string; period: string; showPeriod: boolean; selected: boolean }
+type AppointmentSlotOption = { value: string; label: string; period: string; showPeriod: boolean; selected: boolean; full: boolean }
 
 const slotDefinitions: Array<Pick<AppointmentSlotOption, 'value' | 'label' | 'period'>> = [
   { value: '08:00', label: '08:00–10:00', period: '上午' },
@@ -51,14 +52,15 @@ function buildAppointmentDates(): AppointmentDateOption[] {
   })
 }
 
-function buildAppointmentSlots(selected = ''): AppointmentSlotOption[] {
-  return slotDefinitions.map((slot, index) => ({ ...slot, showPeriod: index === 0 || slot.period !== slotDefinitions[index - 1].period, selected: slot.value === selected }))
+function buildAppointmentSlots(selected = '', fullSlots: string[] = []): AppointmentSlotOption[] {
+  return slotDefinitions.map((slot, index) => ({ ...slot, showPeriod: index === 0 || slot.period !== slotDefinitions[index - 1].period, selected: slot.value === selected, full: fullSlots.includes(slot.value) }))
 }
 
 type CheckoutViewItem = Cart['items'][number] & { priceText: string; subtotalText: string; imageFailed: boolean }
 const sources = new WeakMap<object, { options: Record<string, string>; ids: string[] | null }>()
 const attempts = new WeakMap<object, { fingerprint: string; key: string; prepared: boolean }>()
 const loads = new WeakMap<object, number>()
+const slotLoads = new WeakMap<object, number>()
 
 protectedPage({
   data: {
@@ -68,7 +70,7 @@ protectedPage({
     contactName: '', contactMobile: '', serviceAddress: '', selectedAddress: null as CustomerAddress | null,
     appointmentDate: '', appointmentDateLabel: '', appointmentSlot: '', appointmentSlotLabel: '', appointmentDisplayText: '请选择期望上门时间',
     pickerDate: '', pickerSlot: '', appointmentDates: [] as AppointmentDateOption[], appointmentSlots: buildAppointmentSlots(),
-    showAppointmentPicker: false, submitting: false, uploading: false, submissionUnknown: false,
+    showAppointmentPicker: false, fullSlots: [] as string[], submitting: false, uploading: false, submissionUnknown: false,
     addressError: '', appointmentError: '', showDemandEditor: false, demandDraft: [] as DemandDraftItem[], editorItems: [] as DemandDraftItem[], hasDemand: false,
   },
   async onLoad(options: Record<string, string>) {
@@ -116,14 +118,27 @@ protectedPage({
   openAppointmentPicker() {
     if (this.data.submitting || this.data.submissionUnknown) return
     const pickerDate = this.data.appointmentDate || this.data.appointmentDates[0]?.value || ''
-    this.setData({ showAppointmentPicker: true, pickerDate, pickerSlot: this.data.appointmentSlot, appointmentDates: this.data.appointmentDates.map(item => ({ ...item, selected: item.value === pickerDate })), appointmentSlots: buildAppointmentSlots(this.data.appointmentSlot) })
+    this.setData({ showAppointmentPicker: true, pickerDate, pickerSlot: this.data.appointmentSlot, appointmentDates: this.data.appointmentDates.map(item => ({ ...item, selected: item.value === pickerDate })), fullSlots: [], appointmentSlots: buildAppointmentSlots(this.data.appointmentSlot) })
+    void this.loadAppointmentAvailability(pickerDate)
+  },
+  async loadAppointmentAvailability(date: string) {
+    if (!date) return
+    const generation = (slotLoads.get(this) || 0) + 1
+    slotLoads.set(this, generation)
+    try {
+      const result = await request<{fullSlots: string[]}>({ url: `/api/v1/mini/checkout/availability?date=${encodeURIComponent(date)}&skus=${encodeURIComponent([...new Set(this.data.cart.items.map(item => item.skuId))].join(","))}` })
+      if (slotLoads.get(this) !== generation || !this.data.showAppointmentPicker || this.data.pickerDate !== date) return
+      const fullSlots = result.fullSlots || []
+      const pickerSlot = fullSlots.includes(this.data.pickerSlot) ? '' : this.data.pickerSlot
+      this.setData({ fullSlots, pickerSlot, appointmentSlots: buildAppointmentSlots(pickerSlot, fullSlots) })
+    } catch { /* The server still checks the slot at submission. */ }
   },
   cancelAppointmentPicker() { this.setData({ showAppointmentPicker: false }) },
-  chooseAppointmentDate(e: WechatMiniprogram.BaseEvent) { const pickerDate = String(e.currentTarget.dataset.value); this.setData({ pickerDate, appointmentDates: this.data.appointmentDates.map(item => ({ ...item, selected: item.value === pickerDate })) }) },
-  chooseAppointmentSlot(e: WechatMiniprogram.BaseEvent) { const pickerSlot = String(e.currentTarget.dataset.value); this.setData({ pickerSlot, appointmentSlots: buildAppointmentSlots(pickerSlot) }) },
+  chooseAppointmentDate(e: WechatMiniprogram.BaseEvent) { const pickerDate = String(e.currentTarget.dataset.value); this.setData({ pickerDate, fullSlots: [], appointmentDates: this.data.appointmentDates.map(item => ({ ...item, selected: item.value === pickerDate })), appointmentSlots: buildAppointmentSlots(this.data.pickerSlot) }); void this.loadAppointmentAvailability(pickerDate) },
+  chooseAppointmentSlot(e: WechatMiniprogram.BaseEvent) { const pickerSlot = String(e.currentTarget.dataset.value); if (!this.data.fullSlots.includes(pickerSlot)) this.setData({ pickerSlot, appointmentSlots: buildAppointmentSlots(pickerSlot, this.data.fullSlots) }) },
   confirmAppointmentPicker() {
     const date = this.data.appointmentDates.find(item => item.value === this.data.pickerDate), slot = this.data.appointmentSlots.find(item => item.value === this.data.pickerSlot)
-    if (!date || !slot) { wx.showToast({ title: '请选择预约日期和时间段', icon: 'none' }); return }
+    if (!date || !slot || slot.full) { wx.showToast({ title: '请选择预约日期和时间段', icon: 'none' }); return }
     this.setData({ showAppointmentPicker: false, appointmentDate: date.value, appointmentDateLabel: date.label, appointmentSlot: slot.value, appointmentSlotLabel: slot.label, appointmentDisplayText: `${date.label} ${slot.label}`, appointmentError: '' })
   },
   openDemand() { if (!this.data.submitting && !this.data.submissionUnknown) this.setData({ editorItems: this.data.demandDraft, showDemandEditor: true }) },
@@ -133,6 +148,7 @@ protectedPage({
   saveDemandDraft(e: WechatMiniprogram.CustomEvent<{ items: DemandDraftItem[] }>) { this.demandChange(e); this.closeDemand() },
   async submit() {
     if (this.data.loading || this.data.loadError || !this.data.cart.items.length || this.data.submitting || this.data.uploading) return
+    if (!legalActionsAvailable()) { wx.showToast({ title: '正式协议暂未公示，请稍后再试', icon: 'none' }); return }
     const { contactName, contactMobile, serviceAddress, appointmentDate, appointmentSlot } = this.data
     const addressError = !this.data.selectedAddress || contactName.trim().length < 2 || !/^1\d{10}$/.test(contactMobile) || serviceAddress.trim().length < 5 ? '请添加或完善服务地址及联系人' : ''
     const appointmentError = !appointmentDate || !slotDefinitions.some(slot => slot.value === appointmentSlot) ? '请选择预约上门时间' : ''
@@ -155,6 +171,10 @@ protectedPage({
       this.setData({ submissionUnknown: unknown })
       if (!unknown) attempts.delete(this)
       if (e instanceof ApiError && ['SKU_NOT_AVAILABLE', 'CART_SKU_CHANGED'].includes(e.code)) wx.showModal({ title: '服务信息已变化', content: '请返回核对服务及价格后重新下单。', showCancel: false, success: () => wx.navigateBack() })
+      else if (e instanceof ApiError && e.code === 'BOOKING_SLOT_FULL') {
+        this.setData({ appointmentSlot: '', appointmentDisplayText: '请选择期望上门时间', appointmentError: e.message })
+        wx.pageScrollTo({ selector: '#appointment', duration: 250 })
+      }
       else if (unknown) wx.showToast({ title: '提交结果待确认，请点击重试', icon: 'none' })
       else showApiError(e)
     } finally { this.setData({ submitting: false }) }
@@ -165,6 +185,7 @@ onSessionReset(() => {
   for (const page of getCurrentPages()) {
     if (page.route !== 'pages/checkout/index') continue
     loads.delete(page); attempts.delete(page)
+    slotLoads.delete(page)
     page.setData({ cart: { items: [], itemCount: 0, totalAmount: 0 }, services: [], demandDraft: [], editorItems: [], showDemandEditor: false, showAppointmentPicker: false, selectedAddress: null, contactName: '', contactMobile: '', serviceAddress: '', hasDemand: false, submitting: false, uploading: false, submissionUnknown: false, loading: false, loadError: '登录状态已变化，请重新加载订单' })
   }
 })

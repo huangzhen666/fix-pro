@@ -1,0 +1,137 @@
+{
+  "date": "2026-12-08",
+  "scope": "承接 computer-use-2026-12-08.json；本轮重点补测异常履约分支，正常主链路界面证据沿用上一轮，不声称本轮重新全部点击。",
+  "methods": {
+    "native_ui": "客户首页与服务详情、后台履约列表及状态筛选、师傅登录状态检查；没有修改现有业务订单。",
+    "database_integration": "独立 fix_pro_payment_20261105_test 数据库，补齐已有第23版迁移；真实服务事务与数据库断言；本轮补测数据按用例清理。",
+    "frontend_regression": "师傅端16项、客户订单19项，通过页面逻辑测试模拟文件、网络、弹窗，不等于真机测试。"
+  },
+  "fixes": [
+    {
+      "issue": "师傅详情查询13列但只接收12列，加载失败",
+      "change": "移除误加到师傅详情查询中的客户评价字段",
+      "validation": "真实数据库师傅详情、单连接池、凭证回归通过；本地服务已更新"
+    },
+    {
+      "issue": "客服确认保存时报 PostgreSQL 参数类型冲突",
+      "change": "完结时间条件使用独立布尔参数，避免同一参数参与字符串赋值及模式判断",
+      "validation": "初审/总监驳回后，二次上门及无需二次上门四组合事务均通过；本地服务已更新"
+    }
+  ],
+  "verified_branches": [
+    "质检驳回无原因时阻止提交",
+    "质检驳回进入客服确认",
+    "总监驳回无原因时阻止提交",
+    "总监驳回进入客服确认",
+    "客服确认需二次上门进入待二次上门",
+    "客服确认无需二次上门进入审核异常已完结",
+    "客户拒绝验收需原因并进入待返工，师傅接口读取到拒绝原因",
+    "师傅改约需确认与客户沟通、拒绝晚间时段、拒绝旧版本",
+    "师傅退回需原因，退回后清除师傅且保留预约，再次派单成功",
+    "预约过期不能接单/到达/开工，已开工的过期订单仍可完工",
+    "并行验收未通过内部审核时不提前完成订单",
+    "照片替换/删除审计与只读、失败重试、草稿隔离和重复提交保护回归",
+    "后台改约同样拒绝20:00；错误提示仍提及08:00至22:00，需统一友好文案"
+  ],
+  "known_failures_reproduced": [
+    {
+      "priority": "P0",
+      "issue": "客户拒绝验收进入返工后，质检通过会覆盖待返工状态",
+      "evidence": "TestSupplementalCustomerRejectionAndParallelReviewAudit，实际转为 WAITING_DIRECTOR_AUDIT"
+    },
+    {
+      "priority": "P0",
+      "issue": "待二次上门不能通过当前师傅开工或改约命令继续",
+      "evidence": "TestSupplementalReviewRejectionAndServiceConfirmation；两命令均 WORK_ORDER_STATUS_CONFLICT，前端亦无主按钮"
+    }
+  ],
+  "code_review_findings": [
+    {
+      "priority": "P0",
+      "issue": "后台缺少客服确认操作入口，接口已有但页面没有调用；待二次上门也无安排入口",
+      "files": [
+        "apps/admin-web/src/pages/WorkOrderPage.tsx",
+        "apps/admin-web/src/components/FulfillmentDetailDrawer.tsx"
+      ]
+    },
+    {
+      "priority": "P1",
+      "issue": "客户端把待返工、待客服确认、待二次上门都映射为服务完成阶段",
+      "file": "apps/wechat-mini/miniprogram/pages/orders/detail.ts"
+    },
+    {
+      "priority": "P1",
+      "issue": "返工改派入口、再次上门新的凭证轮次和再次验收需整体补齐，不能仅加按钮",
+      "files": [
+        "apps/server-go/internal/fulfillment/service.go",
+        "apps/server-go/internal/fulfillment/parallel.go",
+        "apps/wechat-worker-mini/miniprogram/services/workflow.ts"
+      ]
+    },
+    {
+      "priority": "P2",
+      "issue": "后台派单/改约拒绝晚间时段的规则正确，但错误文案仍称08:00至22:00，应与实际规则一致",
+      "file": "apps/server-go/internal/fulfillment/service.go"
+    }
+  ],
+  "validation": {
+    "fulfillment_integration_top_level": 23,
+    "worker_frontend": 16,
+    "customer_order_frontend": 19,
+    "go_packages": [
+      "internal/fulfillment",
+      "internal/payment",
+      "internal/app"
+    ],
+    "both_mini_typechecks": "PASS",
+    "diff_check": "PASS",
+    "server_health": "UP",
+    "note": "通过包含已知缺陷的复现审计；不表示异常流程已全部修好。",
+    "fulfillment_integration_result": "23项顶层用例通过，含4种审核客服组合子用例；已知问题通过专门审计复现，尚未完成修复。"
+  },
+  "not_ui_verified": [
+    "师傅仍停留登录页，未收到登录完成回复，返工/改约/二次上门不能宣称已完成三端界面走通",
+    "本轮数据库验证的四种审核驳回/客服处理组合未全部经界面点击",
+    "真实微信支付、退款、通知、手机定位、相机、视频拍摄与系统权限",
+    "真机弱网、切后台、断网重连及长时间恢复"
+  ],
+  "optimization_batches": [
+    {
+      "batch": 1,
+      "goal": "异常订单能继续处理",
+      "items": [
+        "客户拒绝验收状态优先于内部审核结果，审核不能清掉返工任务",
+        "后台补齐客服确认、安排返工、再次上门和改派入口；每个状态只强调当前动作",
+        "二次上门保留原工单与历史，增加新的服务轮次、时间、负责人、凭证和验收记录",
+        "区分补充资料和质量返工，避免所有驳回都要求再次上门",
+        "统一三端预约规则仅08:00至18:00，每两小时一段，已结束工单释放时段"
+      ],
+      "acceptance": "客户拒绝→协调→再上门→新凭证→重新提交→审核→再次验收→完成，全程不改数据库推进；初审/总监驳回均覆盖需/无需再上门"
+    },
+    {
+      "batch": 2,
+      "goal": "客户快速看懂进度并验收",
+      "items": [
+        "详情首屏仅状态/下一步、服务、预约、地址和主操作；订单编号、明细和历史折叠",
+        "待验收独立标记与数量，确认完成和反馈问题清楚区分",
+        "服务完成、待验收、问题处理中三个语义分开；不对客户展示内部审核术语",
+        "评价改为可点星级、文字选填，已评价显示结果",
+        "返工和改约展示最新安排与反馈处理，原备注保留可补充入口",
+        "地址街道与门牌分行，照片按本次服务前后分组，历史轮次折叠"
+      ],
+      "acceptance": "客户在首屏可知道当前进展、上门时间和下一步；需验收订单能从我的进入；评价后计数和列表同步"
+    },
+    {
+      "batch": 3,
+      "goal": "师傅少操作，运营少遗漏",
+      "items": [
+        "待办按需处理的返工/二次上门、待接单和临近预约排序；超时状态明显，已结束不占待办",
+        "照片更换直接打开选择，取消保留原图；删除保留确认，上传失败保留成功项",
+        "完工填写仅当前缺失凭证与处理说明，审核后只读；资料退回仅开放允许补充的内容",
+        "后台增加待客服处理/待再次安排/待验收队列，显示负责人、原因、更新时间和下一步",
+        "界面统一深蓝主色、文字层级、按钮尺寸与加载反馈，删除重复说明及无功能入口"
+      ],
+      "acceptance": "师傅从待办进入即可明确下一步；失败能重试且不丢资料；运营能筛出全部未处理异常单"
+    }
+  ]
+}

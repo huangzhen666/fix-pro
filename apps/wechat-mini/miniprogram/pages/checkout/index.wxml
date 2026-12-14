@@ -6,7 +6,7 @@
       <view class="card visit-card">
         <view id="service-address" class="address-selector" bindtap="openAddressPicker" role="button" aria-label="选择服务地址">
           <image class="address-icon" src="/assets/icons/map-pin.svg" mode="aspectFit"/>
-          <view class="address-content" wx:if="{{selectedAddress}}"><view class="address-detail">{{selectedAddress.detailAddress}}{{selectedAddress.buildingDoor}}</view><view class="address-contact">{{selectedAddress.city}} · {{selectedAddress.contactName}}　{{selectedAddress.contactMobile}}</view></view>
+          <view class="address-content" wx:if="{{selectedAddress}}"><view class="address-detail">{{selectedAddress.detailAddress}}<view class="address-door">{{selectedAddress.buildingDoor}}</view></view><view class="address-contact">{{selectedAddress.city}} · {{selectedAddress.contactName}}　{{selectedAddress.contactMobile}}</view></view>
           <view class="address-content" wx:else><view class="address-empty">添加服务地址</view><view class="address-contact">请先填写上门服务地址</view></view>
           <text class="chevron">›</text>
         </view>
@@ -23,13 +23,14 @@
         <view class="demand-entry" bindtap="openDemand"><text>备注</text><text class="demand-summary">{{hasDemand ? '已填写' : '选填，说明情况或服务要求'}}</text><text class="chevron">›</text></view>
       </view>
       <view wx:if="{{submissionUnknown}}" class="pending-tip">提交结果待确认，请重试以获取订单结果。</view>
+      <view class="checkout-terms"><text>上门不另收费，按订单项目服务。</text><navigator url="/pages/legal/index?document=terms">查看改约、取消及售后规则 ›</navigator></view>
       <view class="submit-bar"><view class="total">合计 <text style="font-size:{{totalText.length > 12 ? 13 : totalText.length > 9 ? 16 : 20}}px">¥{{totalText}}</text></view><button loading="{{submitting}}" disabled="{{uploading || submitting}}" bindtap="submit">{{submitting ? '正在提交…' : uploading ? '资料上传中' : submissionUnknown ? '重试提交' : '提交订单'}}</button></view>
     </block>
     <view wx:if="{{showAppointmentPicker}}" class="appointment-modal">
       <view class="appointment-mask" catchtap="cancelAppointmentPicker"></view>
       <view class="appointment-sheet"><view class="appointment-header"><view><view class="appointment-title">预约上门时间</view><view class="appointment-subtitle">师傅会联系您，确认最终上门时间</view></view><button class="appointment-close" bindtap="cancelAppointmentPicker" aria-label="关闭预约时间">×</button></view>
         <view class="appointment-body"><scroll-view class="appointment-dates" scroll-y><view wx:for="{{appointmentDates}}" wx:key="value" class="date-option {{item.selected ? 'selected' : ''}}" data-value="{{item.value}}" bindtap="chooseAppointmentDate">{{item.label}}<text wx:if="{{item.selected}}"> ✓</text></view></scroll-view>
-          <scroll-view class="appointment-slots" scroll-y><block wx:for="{{appointmentSlots}}" wx:key="value"><view wx:if="{{item.showPeriod}}" class="slot-period">{{item.period}}</view><view class="slot-option {{item.selected ? 'selected' : ''}}" data-value="{{item.value}}" bindtap="chooseAppointmentSlot">{{item.label}}<text wx:if="{{item.selected}}"> ✓</text></view></block></scroll-view></view>
+          <scroll-view class="appointment-slots" scroll-y><block wx:for="{{appointmentSlots}}" wx:key="value"><view wx:if="{{item.showPeriod}}" class="slot-period">{{item.period}}</view><view class="slot-option {{item.full ? 'slot-full' : ''}} {{item.selected ? 'selected' : ''}}" data-value="{{item.value}}" bindtap="chooseAppointmentSlot">{{item.label}}<text wx:if="{{item.full}}"> 已约满</text><text wx:elif="{{item.selected}}"> ✓</text></view></block></scroll-view></view>
         <view class="appointment-actions"><button bindtap="confirmAppointmentPicker">确认时间</button></view>
       </view>
     </view>

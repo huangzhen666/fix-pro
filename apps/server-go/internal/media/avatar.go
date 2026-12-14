@@ -15,27 +15,24 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strconv"
-	"strings"
 )
 
 func ValidateAvatar(fh *multipart.FileHeader) error {
-	if fh.Size <= 0 || fh.Size > 5<<20 {
-		return httpx.E("MEDIA_SIZE_EXCEEDED", "头像不能超过 5 MB", 413)
+	if fh.Size > MaxAvatarBytes {
+		return uploadSizeError(MaxAvatarBytes)
 	}
 	f, e := fh.Open()
 	if e != nil {
 		return e
 	}
 	defer f.Close()
-	b, e := io.ReadAll(io.LimitReader(f, (5<<20)+1))
+	b, e := io.ReadAll(io.LimitReader(f, MaxAvatarBytes+1))
 	if e != nil {
 		return e
 	}
-	if len(b) > 5<<20 {
-		return httpx.E("MEDIA_SIZE_EXCEEDED", "头像不能超过 5 MB", 413)
+	if len(b) > MaxAvatarBytes {
+		return uploadSizeError(MaxAvatarBytes)
 	}
 	ct, kind, _ := detect(b)
 	if kind != "IMAGE" || ct == "" {
@@ -51,18 +48,12 @@ func ValidateAvatar(fh *multipart.FileHeader) error {
 	return nil
 }
 func (h *Handler) UploadAvatar(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, (5<<20)+(64<<10))
-	if e := r.ParseMultipartForm(1 << 20); e != nil {
-		httpx.Failure(w, r, httpx.E("MEDIA_SIZE_EXCEEDED", "头像过大或格式错误", 413))
+	fh, e := ReadUpload(w, r, MaxAvatarBytes)
+	if e != nil {
+		httpx.Failure(w, r, e)
 		return
 	}
 	defer r.MultipartForm.RemoveAll()
-	f, fh, e := r.FormFile("file")
-	if e != nil {
-		httpx.Failure(w, r, httpx.E("MEDIA_NOT_FOUND", "请选择头像", 400))
-		return
-	}
-	f.Close()
 	if e = ValidateAvatar(fh); e != nil {
 		httpx.Failure(w, r, e)
 		return
@@ -133,27 +124,31 @@ func (s *Service) CollectAvatars(ctx context.Context) error {
 	if e = tx.Commit(); e != nil {
 		return e
 	}
-	// VOID rows retain object keys so a failed filesystem removal can be retried.
-	rows, e = s.db.QueryContext(ctx, `SELECT object_key FROM media_asset WHERE purpose='CUSTOMER_AVATAR' AND status='VOID' ORDER BY id LIMIT 1000`)
+	// Retry committed deletions without repeatedly sending already completed ones.
+	rows, e = s.db.QueryContext(ctx, `SELECT id,object_key FROM media_asset WHERE purpose='CUSTOMER_AVATAR' AND status='VOID' AND object_deleted_at IS NULL ORDER BY id LIMIT 1000`)
 	if e != nil {
 		return e
 	}
-	defer rows.Close()
+	items = items[:0]
 	for rows.Next() {
-		var key string
-		if e = rows.Scan(&key); e != nil {
+		var x object
+		if e = rows.Scan(&x.id, &x.key); e != nil {
+			rows.Close()
 			return e
 		}
-		path := filepath.Join(s.root, filepath.FromSlash(key))
-		if !strings.HasPrefix(filepath.Clean(path), s.root+string(os.PathSeparator)) {
-			return httpx.E("MEDIA_ACCESS_DENIED", "非法媒体路径", 403)
-		}
-		if e = os.Remove(path); e != nil && !os.IsNotExist(e) {
+		items = append(items, x)
+	}
+	e = rows.Err()
+	rows.Close()
+	if e != nil {
+		return e
+	}
+	for _, x := range items {
+		if e = s.removeVoidedObject(ctx, x.id, x.key); e != nil {
 			logging.Count(ctx, false)
 			return e
-		} else if e == nil {
-			logging.Count(ctx, true)
 		}
+		logging.Count(ctx, true)
 	}
-	return rows.Err()
+	return nil
 }

@@ -60,6 +60,9 @@ type Refund struct {
 	CreatedAt   time.Time `json:"createdAt"`
 }
 type Overview struct {
+	OrderStatus    string     `json:"orderStatus"`
+	ServerNow      time.Time  `json:"serverNow"`
+	CanCancel      bool       `json:"canCancel"`
 	Required       bool       `json:"required"`
 	Status         string     `json:"status"`
 	Total          int64      `json:"totalAmount"`
@@ -91,7 +94,7 @@ func scanPayment(r scanner) (Payment, error) {
 func (s *Service) Overview(ctx context.Context, p auth.Principal, orderID int64, admin bool) (Overview, error) {
 	out := Overview{Payments: []Payment{}, Refunds: []Refund{}, MockEnabled: s.mockAllowed(), WechatEnabled: s.cfg.WechatEnabled}
 	var owner int64
-	e := s.db.QueryRowContext(ctx, `SELECT customer_id,payment_required,total_amount,paid_amount,refunded_amount,payment_expires_at FROM customer_order WHERE org_id=$1 AND id=$2`, p.OrgID, orderID).Scan(&owner, &out.Required, &out.Total, &out.Paid, &out.Refunded, &out.ExpiresAt)
+	e := s.db.QueryRowContext(ctx, `SELECT status,customer_id,payment_required,total_amount,paid_amount,refunded_amount,payment_expires_at FROM customer_order WHERE org_id=$1 AND id=$2`, p.OrgID, orderID).Scan(&out.OrderStatus, &owner, &out.Required, &out.Total, &out.Paid, &out.Refunded, &out.ExpiresAt)
 	if e == sql.ErrNoRows || e == nil && !admin && owner != p.SubjectID {
 		return out, httpx.E("ORDER_NOT_FOUND", "订单不存在", 404)
 	}
@@ -130,6 +133,8 @@ func (s *Service) Overview(ctx context.Context, p auth.Principal, orderID int64,
 			out.RefundReserved += x.Amount
 		}
 	}
+	out.ServerNow = time.Now()
+	out.CanCancel = out.OrderStatus == "PENDING_CONFIRMATION" && out.Paid == 0
 	out.Status = "UNPAID"
 	if !out.Required {
 		out.Status = "EXEMPT"
@@ -145,6 +150,9 @@ func (s *Service) Overview(ctx context.Context, p auth.Principal, orderID int64,
 	}
 	if out.RefundReserved > 0 {
 		out.Status = "REFUNDING"
+	}
+	if out.OrderStatus == "CANCELLED" && out.Paid == 0 {
+		out.Status = "CLOSED"
 	}
 	return out, rr.Err()
 }
@@ -262,7 +270,23 @@ func (s *Service) SavePrepay(ctx context.Context, value, id string) error {
 	if !s.cfg.WechatEnabled || t.AppID != s.cfg.AppID || len(id) == 0 || len(id) > 128 {
 		return httpx.E("PAYMENT_PREPAY_INVALID", "预支付标识无效", 400)
 	}
-	result, e := s.db.ExecContext(ctx, `UPDATE payment_order SET prepay_id=$1,prepay_lease_until=NULL WHERE id=$2 AND org_id=$3 AND customer_id=$4 AND channel='WECHAT' AND amount=$5 AND status='PENDING' AND (prepay_id IS NULL OR prepay_id=$1)`, id, t.PaymentID, t.OrgID, t.CustomerID, t.Amount)
+	tx, e := database.BeginTx(ctx, s.db)
+	if e != nil {
+		return e
+	}
+	defer tx.Rollback()
+	var orderID int64
+	if e = tx.QueryRowContext(ctx, `SELECT order_id FROM payment_order WHERE id=$1 AND org_id=$2 AND customer_id=$3`, t.PaymentID, t.OrgID, t.CustomerID).Scan(&orderID); e != nil {
+		return httpx.E("PAYMENT_NOT_FOUND", "支付单不存在", 404)
+	}
+	var state string
+	if e = tx.QueryRowContext(ctx, `SELECT status FROM customer_order WHERE id=$1 AND org_id=$2 FOR UPDATE`, orderID, t.OrgID).Scan(&state); e != nil {
+		return e
+	}
+	if state != "PENDING_CONFIRMATION" {
+		return httpx.E("PAYMENT_NOT_PAYABLE", "订单已取消或不能支付", 409)
+	}
+	result, e := tx.ExecContext(ctx, `UPDATE payment_order SET prepay_id=$1,prepay_lease_until=NULL WHERE id=$2 AND org_id=$3 AND customer_id=$4 AND channel='WECHAT' AND amount=$5 AND status='PENDING' AND expires_at>now() AND (prepay_id IS NULL OR prepay_id=$1)`, id, t.PaymentID, t.OrgID, t.CustomerID, t.Amount)
 	if e != nil {
 		return e
 	}
@@ -273,7 +297,7 @@ func (s *Service) SavePrepay(ctx context.Context, value, id string) error {
 	if n != 1 {
 		return httpx.E("PAYMENT_PREPAY_CONFLICT", "预支付记录冲突，请查询订单", 409)
 	}
-	return nil
+	return tx.Commit()
 }
 
 type Event struct {
@@ -452,15 +476,34 @@ func (s *Service) Mock(ctx context.Context, p auth.Principal, orderID int64, out
 }
 
 func (s *Service) Refund(ctx context.Context, p auth.Principal, orderID, amount int64, reason, key string) (Refund, error) {
+	return s.refund(ctx, p, orderID, amount, reason, key, false)
+}
+
+func (s *Service) refund(ctx context.Context, p auth.Principal, orderID, amount int64, reason, key string, closeOrder bool) (Refund, error) {
 	var out Refund
 	if amount <= 0 || len(reason) == 0 || len([]rune(reason)) > 512 || len(key) == 0 || len(key) > 128 {
 		return out, httpx.E("VALIDATION_ERROR", "请填写有效退款金额、原因和幂等键", 400)
+	}
+	if closeOrder {
+		// Separate the idempotency domains for refunds and cancellation with refund.
+		digest := sha256.Sum256([]byte(key))
+		key = fmt.Sprintf("cancel-order:%x", digest)
 	}
 	tx, e := database.BeginTx(ctx, s.db)
 	if e != nil {
 		return out, e
 	}
 	defer tx.Rollback()
+	lockedWorkCount := 0
+	if closeOrder {
+		if p.Role != "ADMIN" {
+			return out, httpx.E("FORBIDDEN", "无权取消并退款", 403)
+		}
+		lockedWorkCount, e = lockCancellableWork(ctx, tx, p.OrgID, orderID)
+		if e != nil {
+			return out, e
+		}
+	}
 	var status string
 	if e = tx.QueryRowContext(ctx, `SELECT status FROM customer_order WHERE org_id=$1 AND id=$2 FOR UPDATE`, p.OrgID, orderID).Scan(&status); e != nil {
 		return out, httpx.E("ORDER_NOT_FOUND", "订单不存在", 404)
@@ -488,6 +531,22 @@ func (s *Service) Refund(ctx context.Context, p auth.Principal, orderID, amount 
 	if e = tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(amount),0) FROM payment_refund WHERE payment_id=$1::bigint AND status IN ('PROCESSING','SUCCESS','ABNORMAL')`, pay.ID).Scan(&reserved); e != nil {
 		return out, e
 	}
+	if closeOrder {
+		var count int
+		if e = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM work_order WHERE org_id=$1 AND order_id=$2`, p.OrgID, orderID).Scan(&count); e != nil {
+			return out, e
+		}
+		if lockedWorkCount != count || (status != "PENDING_CONFIRMATION" && status != "FULFILLING") {
+			return out, httpx.E("ORDER_STATUS_CONFLICT", "订单安排已变化，请刷新后处理", 409)
+		}
+		var alreadyRefunded int64
+		if e = tx.QueryRowContext(ctx, `SELECT refunded_amount FROM customer_order WHERE org_id=$1 AND id=$2`, p.OrgID, orderID).Scan(&alreadyRefunded); e != nil {
+			return out, e
+		}
+		if amount != pay.Amount-alreadyRefunded || reserved != alreadyRefunded {
+			return out, httpx.E("ORDER_REFUND_CONFLICT", "取消需要退回全部剩余款项，请先核对正在处理的退款", 409)
+		}
+	}
 	if amount > pay.Amount-reserved {
 		return out, httpx.E("REFUND_EXCEEDS_BALANCE", "退款金额超过可退余额", 409)
 	}
@@ -497,6 +556,11 @@ func (s *Service) Refund(ctx context.Context, p auth.Principal, orderID, amount 
 	}
 	if _, e = tx.ExecContext(ctx, `INSERT INTO audit_log(org_id,principal_id,action_code,resource_type,resource_id,detail_json) VALUES($1,$2,'payment.refund.request','ORDER',$3,jsonb_build_object('refundNo',$4::text,'amount',$5::bigint,'reason',$6::text))`, p.OrgID, p.AdminUserID, fmt.Sprint(orderID), out.OutRefundNo, amount, reason); e != nil {
 		return out, e
+	}
+	if closeOrder {
+		if e = closeRefundedOrder(ctx, tx, p, orderID, status, reason); e != nil {
+			return Refund{}, e
+		}
 	}
 	if e = tx.Commit(); e != nil {
 		return out, e
@@ -522,6 +586,9 @@ func (s *Service) processRefund(ctx context.Context, p Payment, r Refund) error 
 
 // Reconcile performs channel queries before closing or recovering transactions.
 func (s *Service) Reconcile(ctx context.Context) error {
+	if e := s.expireAllDue(ctx); e != nil {
+		return e
+	}
 	rows, e := s.db.QueryContext(ctx, `SELECT `+paymentColumns+` FROM payment_order WHERE status IN ('PENDING','SUCCESS') AND next_check_at<=now() ORDER BY next_check_at LIMIT 30`)
 	if e != nil {
 		return e
@@ -552,7 +619,12 @@ func (s *Service) Reconcile(ctx context.Context) error {
 			}
 		} else {
 			var ev Event
-			ev, err = s.bridge.call(ctx, "query", map[string]any{"out_trade_no": p.OutTradeNo, "expired": p.Status == "PENDING" && time.Now().After(p.ExpiresAt)})
+			var cancelled bool
+			if err = s.db.QueryRowContext(ctx, `SELECT status='CANCELLED' FROM customer_order WHERE id=$1::bigint`, p.OrderID).Scan(&cancelled); err != nil {
+				errs = append(errs, err)
+				continue
+			}
+			ev, err = s.bridge.call(ctx, "query", map[string]any{"out_trade_no": p.OutTradeNo, "expired": p.Status == "PENDING" && (cancelled || time.Now().After(p.ExpiresAt))})
 			if err == nil && p.Status == "SUCCESS" && ev.Status != "SUCCESS" {
 				err = fmt.Errorf("channel reconciliation mismatch for payment %s", p.ID)
 			}
@@ -610,10 +682,6 @@ func (s *Service) Reconcile(ctx context.Context) error {
 			errs = append(errs, e)
 		}
 	}
-	// Orders abandoned before any payment attempt still expire locally.
-	_, e = s.db.ExecContext(ctx, `UPDATE customer_order o SET status='CANCELLED',cancelled_at=now(),cancel_reason='支付超时',version=version+1 WHERE payment_required AND paid_amount=0 AND status='PENDING_CONFIRMATION' AND payment_expires_at<now() AND NOT EXISTS(SELECT 1 FROM payment_order p WHERE p.order_id=o.id AND p.status IN ('PENDING','SUCCESS'))`)
-	if e != nil {
-		errs = append(errs, e)
-	}
+
 	return errors.Join(errs...)
 }

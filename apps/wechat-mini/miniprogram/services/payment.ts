@@ -1,7 +1,11 @@
 import { request } from './request'
 import { isDevtools, getApiBaseUrl } from '../config/env'
 export interface PaymentRecord { id:string; channel:'MOCK'|'WECHAT'; status:string; amount:number; outTradeNo:string; expiresAt:string }
-export interface PaymentOverview { required:boolean; status:string; totalAmount:number; paidAmount:number; refundedAmount:number; refundReserved:number; expiresAt?:string; payments:PaymentRecord[]; mockEnabled:boolean; wechatEnabled:boolean }
+export interface PaymentOverview { orderStatus?:string;serverNow?:string;canCancel?:boolean; required:boolean; status:string; totalAmount:number; paidAmount:number; refundedAmount:number; refundReserved:number; expiresAt?:string; payments:PaymentRecord[]; mockEnabled:boolean; wechatEnabled:boolean }
+// A client payment callback alone is not proof of receipt.
+export function isPaymentConfirmed(payment: PaymentOverview): boolean {
+  return payment.status === 'PAID' && payment.totalAmount > 0 && payment.paidAmount >= payment.totalAmount && payment.orderStatus !== 'CANCELLED'
+}
 interface Prepared { payment:PaymentRecord; ticket?:string; cloudEnv?:string; cloudFunction?:string }
 export const getPayment = (id:string) => request<PaymentOverview>({url:`/api/v1/mini/orders/${id}/payment`,method:'GET'})
 export async function payOrder(id:string):Promise<void> {

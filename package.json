@@ -17,7 +17,9 @@
     "mini:test:home": "node --test scripts/test-mini-home.cjs",
     "mini:test:shopping": "node scripts/test-mini-shopping.cjs",
     "mini:test:checkout": "node --test scripts/test-mini-checkout.cjs",
-    "mini:test:payment": "node --test scripts/test-mini-payment.cjs deploy/cloudbase/payment-bridge/test.cjs"
+    "mini:test:payment": "node --test scripts/test-mini-payment.cjs deploy/cloudbase/payment-bridge/test.cjs",
+    "mini:test:orders": "node --test scripts/test-mini-order-lifecycle.cjs",
+    "mini:worker:test": "node --test scripts/test-mini-worker.cjs"
   },
   "engines": {
     "node": ">=24"

@@ -161,6 +161,10 @@ func TestIntegrationPrivateResourcesAndUsage(t *testing.T) {
 	if _, e = os.Stat(filepath.Join(root, key)); !os.IsNotExist(e) {
 		t.Fatal("orphan avatar not collected")
 	}
+	var cleanupRecorded bool
+	if err := db.QueryRow(`SELECT object_deleted_at IS NOT NULL FROM media_asset WHERE id=$1`, mid).Scan(&cleanupRecorded); err != nil || !cleanupRecorded {
+		t.Fatalf("avatar cleanup was not recorded: %v", err)
+	}
 	handler := NewHandler(s)
 	rw := httptest.NewRecorder()
 	r := httptest.NewRequest("GET", "/", nil)

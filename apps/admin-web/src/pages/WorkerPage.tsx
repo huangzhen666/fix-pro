@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { App, Button, Card, Form, Input, Modal, Select, Space, Table, Tag, Typography, Upload } from 'antd'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { getWorker, listSkills, listTrades, listWorkers, saveWorker, disableWorker, resetWorkerPassword, uploadWorkerMedia, type WorkerMedia, type WorkerWrite } from '../api/workforce'
@@ -12,6 +12,7 @@ function uploadedMedia(result: { id: string; mediaType: string }, name: string):
 export default function WorkerPage() {
   const { message } = App.useApp()
   const [form] = Form.useForm<WorkerWrite>()
+  const selectedTradeIds = (Form.useWatch('tradeIds', form) ?? []).map(Number)
   const [disableForm] = Form.useForm()
   const [editing, setEditing] = useState<any>(null)
   const [keyword, setKeyword] = useState('')
@@ -19,12 +20,15 @@ export default function WorkerPage() {
   const [avatar, setAvatar] = useState<WorkerMedia>()
   const [certificates, setCertificates] = useState<WorkerMedia[]>([])
   const [uploading, setUploading] = useState(false)
+  const validateAssignmentsOnSubmit = useRef(false)
   const qc = useQueryClient()
   const workers = useQuery({ queryKey: ['workers-admin', keyword], queryFn: () => listWorkers('', keyword) })
   const trades = useQuery({ queryKey: ['worker-trades'], queryFn: () => listTrades('ACTIVE') })
   const skills = useQuery({ queryKey: ['worker-skills'], queryFn: () => listSkills('', 'ACTIVE') })
 
   async function open(row?: any) {
+    validateAssignmentsOnSubmit.current = false
+    form.resetFields()
     if (!row) {
       setEditing({})
       setAvatar(undefined)
@@ -71,6 +75,7 @@ export default function WorkerPage() {
 
   async function submit(activate = false) {
     try {
+      validateAssignmentsOnSubmit.current = activate
       const values = await form.validateFields()
       const result = await saveWorker(editing?.id, { ...values, activate, version: editing?.version ?? 0, avatarMediaId: avatar ? Number(avatar.id) : 0, certificateMediaIds: certificates.map(item => Number(item.id)) })
       message.success(activate ? '师傅已保存并启用' : '草稿已保存')
@@ -92,10 +97,19 @@ export default function WorkerPage() {
     <Modal open={!!editing} title={editing?.id ? '编辑师傅' : '新增师傅'} onCancel={() => setEditing(null)} footer={[<Button key="cancel" onClick={() => setEditing(null)}>取消</Button>, <Button key="save" onClick={() => submit(false)}>保存草稿</Button>, <Button key="active" type="primary" onClick={() => submit(true)}>保存并启用</Button>]}>
       <Form form={form} layout="vertical">
         <Form.Item label="系统编号"><Input value={editing?.workerNo ?? '保存后由系统自动生成'} disabled /></Form.Item>
-        <Form.Item name="displayName" label="姓名" rules={[{ required: true, min: 2 }]}><Input /></Form.Item>
-        <Form.Item name="mobile" label="手机号" rules={[{ required: true, len: 11 }]}><Input /></Form.Item>
-        <Form.Item name="tradeIds" label="工种"><Select mode="multiple" options={trades.data?.map(x => ({ value: Number(x.id), label: x.name }))} /></Form.Item>
-        <Form.Item name="skillIds" label="技能"><Select mode="multiple" options={skills.data?.map(x => ({ value: Number(x.id), label: `${x.tradeName ?? ''} / ${x.name}` }))} /></Form.Item>
+        <Form.Item name="displayName" label="姓名" rules={[{ required: true, whitespace: true, min: 2, message: '请输入至少 2 个字符的姓名' }]}><Input maxLength={64} /></Form.Item>
+        <Form.Item name="mobile" label="手机号" rules={[{ required: true, message: '请输入手机号' }, { pattern: /^1\d{10}$/, message: '请输入有效的 11 位手机号' }]}><Input maxLength={11} inputMode="numeric" /></Form.Item>
+        <Form.Item name="tradeIds" label="工种" rules={[{ validator: (_, value) => !validateAssignmentsOnSubmit.current || (Array.isArray(value) && value.length > 0) ? Promise.resolve() : Promise.reject(new Error('保存并启用时至少选择一个工种')) }]}>
+          <Select mode="multiple" placeholder="请选择工种" options={trades.data?.map(x => ({ value: Number(x.id), label: x.name }))} onChange={(tradeIds: number[]) => {
+            const selectedTrades = new Set(tradeIds.map(Number))
+            const availableSkills = new Set((skills.data ?? []).filter(skill => selectedTrades.has(Number(skill.tradeId))).map(skill => Number(skill.id)))
+            const currentSkills: number[] = form.getFieldValue('skillIds') ?? []
+            form.setFieldsValue({ skillIds: currentSkills.map(Number).filter(id => availableSkills.has(id)) })
+          }} />
+        </Form.Item>
+        <Form.Item name="skillIds" label="技能" rules={[{ validator: (_, value) => !validateAssignmentsOnSubmit.current || (Array.isArray(value) && value.length > 0) ? Promise.resolve() : Promise.reject(new Error('保存并启用时至少选择一项技能')) }]}>
+          <Select mode="multiple" placeholder={selectedTradeIds.length ? '请选择技能' : '请先选择工种'} disabled={!selectedTradeIds.length || skills.isLoading} options={(skills.data ?? []).filter(skill => selectedTradeIds.includes(Number(skill.tradeId))).map(x => ({ value: Number(x.id), label: x.name }))} />
+        </Form.Item>
         <Form.Item label="师傅照片（选填）">
           <Space direction="vertical">
             {avatar ? <Space align="start"><AuthMedia url={avatar.url} type={avatar.mediaType} name={avatar.name} /><Button type="link" danger onClick={() => setAvatar(undefined)}>移除照片</Button></Space> : <Typography.Text type="secondary">暂未上传</Typography.Text>}

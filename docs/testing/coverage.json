@@ -1,0 +1,621 @@
+{
+  "schema_version": "1.0",
+  "case_count": 233,
+  "flow_count": 32,
+  "route_count": 125,
+  "by_priority": {
+    "P0": 172,
+    "P1": 61
+  },
+  "by_layer": {
+    "API_DB": 168,
+    "E2E": 9,
+    "MINI_UI": 40,
+    "PLATFORM": 10,
+    "UNIT": 1,
+    "WEB_UI": 5
+  },
+  "by_environment": {
+    "LOCAL": 221,
+    "SIGNED_CHANNEL_STUB": 2,
+    "STAGING": 2,
+    "WECHAT_DEVICE": 5,
+    "WECHAT_PAY_REAL": 3
+  },
+  "by_flow": {
+    "F01": 9,
+    "F02": 9,
+    "F03": 6,
+    "F04": 6,
+    "F05": 10,
+    "F06": 10,
+    "F07": 8,
+    "F08": 14,
+    "F09": 8,
+    "F10": 7,
+    "F11": 7,
+    "F12": 8,
+    "F13": 6,
+    "F14": 8,
+    "F15": 4,
+    "F16": 7,
+    "F17": 6,
+    "F18": 7,
+    "F19": 9,
+    "F20": 10,
+    "F21": 6,
+    "F22": 6,
+    "F23": 11,
+    "F24": 6,
+    "F25": 4,
+    "F26": 4,
+    "F27": 6,
+    "F28": 6,
+    "F29": 5,
+    "F30": 9,
+    "F31": 5,
+    "F32": 6
+  },
+  "case_design_status": "DESIGNED_NOT_EXECUTED",
+  "note": "流程和接口关联完整性不等于行为覆盖率或通过率；现有测试只作为候选复用参考。",
+  "existing_tests": [
+    {
+      "file": "apps/server-go/cmd/bootstrap-admin/main_test.go",
+      "test_names": [
+        "TestInitialPassword"
+      ],
+      "environment_gates": [],
+      "execution_status": "NOT_RUN_IN_THIS_DESIGN_TASK",
+      "coverage_claim": "REFERENCE_ONLY"
+    },
+    {
+      "file": "apps/server-go/internal/address/address_test.go",
+      "test_names": [
+        "TestValidate"
+      ],
+      "environment_gates": [],
+      "execution_status": "NOT_RUN_IN_THIS_DESIGN_TASK",
+      "coverage_claim": "REFERENCE_ONLY"
+    },
+    {
+      "file": "apps/server-go/internal/admin/logging_integration_test.go",
+      "test_names": [
+        "TestResetPasswordAuditAtomicity"
+      ],
+      "environment_gates": [
+        "DB_DSN",
+        "FIXPRO_INTEGRATION"
+      ],
+      "execution_status": "NOT_RUN_IN_THIS_DESIGN_TASK",
+      "coverage_claim": "REFERENCE_ONLY"
+    },
+    {
+      "file": "apps/server-go/internal/app/app_test.go",
+      "test_names": [
+        "TestPublicPingAndAdminGuard",
+        "TestAllCustomerRoutesRejectLegacyIdentity",
+        "TestPaymentRoutesAndRefundPermission"
+      ],
+      "environment_gates": [],
+      "execution_status": "NOT_RUN_IN_THIS_DESIGN_TASK",
+      "coverage_claim": "REFERENCE_ONLY"
+    },
+    {
+      "file": "apps/server-go/internal/app/dashboard_integration_test.go",
+      "test_names": [
+        "TestDashboardSessionPermissionAndOrganization"
+      ],
+      "environment_gates": [
+        "DASHBOARD_TEST_DSN"
+      ],
+      "execution_status": "NOT_RUN_IN_THIS_DESIGN_TASK",
+      "coverage_claim": "REFERENCE_ONLY"
+    },
+    {
+      "file": "apps/server-go/internal/authorization/service_test.go",
+      "test_names": [
+        "TestDomainIsTenantScoped"
+      ],
+      "environment_gates": [],
+      "execution_status": "NOT_RUN_IN_THIS_DESIGN_TASK",
+      "coverage_claim": "REFERENCE_ONLY"
+    },
+    {
+      "file": "apps/server-go/internal/catalog/publish_integration_test.go",
+      "test_names": [
+        "TestPublishAfterOffShelf"
+      ],
+      "environment_gates": [
+        "CATALOG_TEST_DSN"
+      ],
+      "execution_status": "NOT_RUN_IN_THIS_DESIGN_TASK",
+      "coverage_claim": "REFERENCE_ONLY"
+    },
+    {
+      "file": "apps/server-go/internal/catalog/rebuild_integration_test.go",
+      "test_names": [
+        "TestRebuildGuardAtomicityAndScope"
+      ],
+      "environment_gates": [
+        "CATALOG_TEST_DSN"
+      ],
+      "execution_status": "NOT_RUN_IN_THIS_DESIGN_TASK",
+      "coverage_claim": "REFERENCE_ONLY"
+    },
+    {
+      "file": "apps/server-go/internal/catalog/simple_rebuild_integration_test.go",
+      "test_names": [
+        "TestSimpleRebuildGuardAtomicityAndScope"
+      ],
+      "environment_gates": [
+        "CATALOG_TEST_DSN"
+      ],
+      "execution_status": "NOT_RUN_IN_THIS_DESIGN_TASK",
+      "coverage_claim": "REFERENCE_ONLY"
+    },
+    {
+      "file": "apps/server-go/internal/catalog/simple_service_integration_test.go",
+      "test_names": [
+        "TestSimpleDraftPublishValidationAndIsolation"
+      ],
+      "environment_gates": [
+        "CATALOG_TEST_DSN"
+      ],
+      "execution_status": "NOT_RUN_IN_THIS_DESIGN_TASK",
+      "coverage_claim": "REFERENCE_ONLY"
+    },
+    {
+      "file": "apps/server-go/internal/customer/customer_test.go",
+      "test_names": [
+        "TestMobileAndNickname",
+        "TestIntegrationInitializeAndAccounts"
+      ],
+      "environment_gates": [
+        "CUSTOMER_TEST_DSN"
+      ],
+      "execution_status": "NOT_RUN_IN_THIS_DESIGN_TASK",
+      "coverage_claim": "REFERENCE_ONLY"
+    },
+    {
+      "file": "apps/server-go/internal/customer/initialize_test.go",
+      "test_names": [
+        "TestIntegrationCleanupMediaRetry"
+      ],
+      "environment_gates": [
+        "CUSTOMER_CLEANUP_TEST_DSN"
+      ],
+      "execution_status": "NOT_RUN_IN_THIS_DESIGN_TASK",
+      "coverage_claim": "REFERENCE_ONLY"
+    },
+    {
+      "file": "apps/server-go/internal/customer/isolation_test.go",
+      "test_names": [
+        "TestIntegrationPrivateResourcesAndUsage"
+      ],
+      "environment_gates": [
+        "CUSTOMER_TEST_DSN"
+      ],
+      "execution_status": "NOT_RUN_IN_THIS_DESIGN_TASK",
+      "coverage_claim": "REFERENCE_ONLY"
+    },
+    {
+      "file": "apps/server-go/internal/dashboard/dashboard_test.go",
+      "test_names": [
+        "TestOverviewBusinessDatesMoneyAndTenantIsolation",
+        "TestDashboardRejectsAnonymous"
+      ],
+      "environment_gates": [
+        "DASHBOARD_TEST_DSN"
+      ],
+      "execution_status": "NOT_RUN_IN_THIS_DESIGN_TASK",
+      "coverage_claim": "REFERENCE_ONLY"
+    },
+    {
+      "file": "apps/server-go/internal/fulfillment/diagnostics_test.go",
+      "test_names": [
+        "TestBusinessEventOnlyAfterCommit"
+      ],
+      "environment_gates": [],
+      "execution_status": "NOT_RUN_IN_THIS_DESIGN_TASK",
+      "coverage_claim": "REFERENCE_ONLY"
+    },
+    {
+      "file": "apps/server-go/internal/fulfillment/status_test.go",
+      "test_names": [
+        "TestRollupOrder",
+        "TestRollupOrderInProgressHasPriority",
+        "TestRollupDoesNotCompleteBeforeInternalReviewFinishes"
+      ],
+      "environment_gates": [],
+      "execution_status": "NOT_RUN_IN_THIS_DESIGN_TASK",
+      "coverage_claim": "REFERENCE_ONLY"
+    },
+    {
+      "file": "apps/server-go/internal/fulfillment/worker_return_test.go",
+      "test_names": [
+        "TestWorkerReturnKeepsAppointment",
+        "TestWorkOrdersFallsBackToOrderAppointment",
+        "TestAssignFallsBackToOrderAppointment",
+        "TestWorkerAcceptRejectsExpiredAppointment",
+        "TestAdminRecallReturnsWorkOrderToPendingDispatch",
+        "TestSubmitCompletionRequiresOneCompletePairPerService",
+        "TestWorkerEvidenceBindsUsingDetailProjectID",
+        "TestRescheduleAllowsExpiredPendingDispatchWorkOrder",
+        "TestAutoRecallUnstartedDueReturnsExpiredAcceptedWorkOrders",
+        "TestWorkerCannotStartExpiredAcceptedWorkOrder",
+        "TestExpiredInServiceWorkOrderCannotBeRecalledAndCanComplete",
+        "TestCustomerAcceptanceDoesNotCompleteOrderBeforeInternalReview",
+        "TestFulfillmentDetailsWorkWithSingleConnectionPool",
+        "TestAutoAcceptStaleCandidateDoesNotWriteAcceptanceOrEvent",
+        "TestCumulativeBillingUsesOneEvidencePair"
+      ],
+      "environment_gates": [
+        "DB_DSN",
+        "FIXPRO_INTEGRATION"
+      ],
+      "execution_status": "NOT_RUN_IN_THIS_DESIGN_TASK",
+      "coverage_claim": "REFERENCE_ONLY"
+    },
+    {
+      "file": "apps/server-go/internal/media/avatar_test.go",
+      "test_names": [
+        "TestAvatarValidation"
+      ],
+      "environment_gates": [],
+      "execution_status": "NOT_RUN_IN_THIS_DESIGN_TASK",
+      "coverage_claim": "REFERENCE_ONLY"
+    },
+    {
+      "file": "apps/server-go/internal/media/service_test.go",
+      "test_names": [
+        "TestDetectAllowedSignatures",
+        "TestDetectRejectsExtensionOnly"
+      ],
+      "environment_gates": [],
+      "execution_status": "NOT_RUN_IN_THIS_DESIGN_TASK",
+      "coverage_claim": "REFERENCE_ONLY"
+    },
+    {
+      "file": "apps/server-go/internal/order/appointment_test.go",
+      "test_names": [
+        "TestDaytimeAppointmentAndBeijingDate"
+      ],
+      "environment_gates": [],
+      "execution_status": "NOT_RUN_IN_THIS_DESIGN_TASK",
+      "coverage_claim": "REFERENCE_ONLY"
+    },
+    {
+      "file": "apps/server-go/internal/order/demand_integration_test.go",
+      "test_names": [
+        "TestOrderDemandLifecycle",
+        "TestOrderDemandConcurrentUpdates",
+        "TestDemandRejectsInvalidItemSetsAndWrongMediaPurpose",
+        "TestOrderDemandHTTPContract"
+      ],
+      "environment_gates": [
+        "ORDER_TEST_DSN"
+      ],
+      "execution_status": "NOT_RUN_IN_THIS_DESIGN_TASK",
+      "coverage_claim": "REFERENCE_ONLY"
+    },
+    {
+      "file": "apps/server-go/internal/order/direct_order_integration_test.go",
+      "test_names": [
+        "TestDirectOrderAndCartIsolation",
+        "TestDirectOrderRejectsInvalidParameters"
+      ],
+      "environment_gates": [
+        "ORDER_TEST_DSN"
+      ],
+      "execution_status": "NOT_RUN_IN_THIS_DESIGN_TASK",
+      "coverage_claim": "REFERENCE_ONLY"
+    },
+    {
+      "file": "apps/server-go/internal/order/off_shelf_integration_test.go",
+      "test_names": [
+        "TestOffShelfCheckout"
+      ],
+      "environment_gates": [
+        "ORDER_TEST_DSN"
+      ],
+      "execution_status": "NOT_RUN_IN_THIS_DESIGN_TASK",
+      "coverage_claim": "REFERENCE_ONLY"
+    },
+    {
+      "file": "apps/server-go/internal/order/order_test.go",
+      "test_names": [
+        "TestValidateContact",
+        "TestValidateAppointmentDateWindow"
+      ],
+      "environment_gates": [],
+      "execution_status": "NOT_RUN_IN_THIS_DESIGN_TASK",
+      "coverage_claim": "REFERENCE_ONLY"
+    },
+    {
+      "file": "apps/server-go/internal/order/service_contract_integration_test.go",
+      "test_names": [
+        "TestServiceContractsAcrossFourServices"
+      ],
+      "environment_gates": [
+        "ORDER_TEST_DSN"
+      ],
+      "execution_status": "NOT_RUN_IN_THIS_DESIGN_TASK",
+      "coverage_claim": "REFERENCE_ONLY"
+    },
+    {
+      "file": "apps/server-go/internal/payment/handler_test.go",
+      "test_names": [
+        "TestInternalEventsRequireFreshRouteBoundSignature",
+        "TestMockRequestRequiresLoopbackWithoutForwarding",
+        "TestCollectionPauseRetainsProcessingButBlocksNewTickets"
+      ],
+      "environment_gates": [],
+      "execution_status": "NOT_RUN_IN_THIS_DESIGN_TASK",
+      "coverage_claim": "REFERENCE_ONLY"
+    },
+    {
+      "file": "apps/server-go/internal/payment/integration_test.go",
+      "test_names": [
+        "TestMockPaymentRefundIsolationAndConcurrency",
+        "TestExpiryAndNoMockInProduction",
+        "TestVerifiedRealEventsAndLateReceipt",
+        "TestFulfillmentPaymentGateAndLegacyExemption",
+        "TestMigrationPreservesHistoryAndRefusesDeletingMoneyFacts",
+        "TestPaymentRacingCancellationAndCloseNeverLosesReceipt"
+      ],
+      "environment_gates": [
+        "PAYMENT_TEST_DSN"
+      ],
+      "execution_status": "NOT_RUN_IN_THIS_DESIGN_TASK",
+      "coverage_claim": "REFERENCE_ONLY"
+    },
+    {
+      "file": "apps/server-go/internal/payment/security_test.go",
+      "test_names": [
+        "TestTicketAndBridgeSignatures",
+        "TestChannelEventsCannotBypassEnvironment"
+      ],
+      "environment_gates": [],
+      "execution_status": "NOT_RUN_IN_THIS_DESIGN_TASK",
+      "coverage_claim": "REFERENCE_ONLY"
+    },
+    {
+      "file": "apps/server-go/internal/platform/auth/auth_test.go",
+      "test_names": [
+        "TestLegacyCustomerTokenRejected",
+        "TestAdminBasicAuth"
+      ],
+      "environment_gates": [],
+      "execution_status": "NOT_RUN_IN_THIS_DESIGN_TASK",
+      "coverage_claim": "REFERENCE_ONLY"
+    },
+    {
+      "file": "apps/server-go/internal/platform/auth/session_test.go",
+      "test_names": [
+        "TestPasswordHashRoundTrip",
+        "TestLegacyPasswordHashCanVerifyAndRequiresRehash",
+        "TestPasswordMinimumLength"
+      ],
+      "environment_gates": [],
+      "execution_status": "NOT_RUN_IN_THIS_DESIGN_TASK",
+      "coverage_claim": "REFERENCE_ONLY"
+    },
+    {
+      "file": "apps/server-go/internal/platform/auth/worker_session_test.go",
+      "test_names": [
+        "TestWorkerPasswordPolicy",
+        "TestWorkerChangePasswordRejectsWeakPasswords"
+      ],
+      "environment_gates": [],
+      "execution_status": "NOT_RUN_IN_THIS_DESIGN_TASK",
+      "coverage_claim": "REFERENCE_ONLY"
+    },
+    {
+      "file": "apps/server-go/internal/platform/config/config_test.go",
+      "test_names": [
+        "TestDefaultAdminCredentials",
+        "TestProductionAllowsDefaultBootstrapPassword",
+        "TestProductionGuards",
+        "TestPaymentMockRequiresLocalLoopback"
+      ],
+      "environment_gates": [],
+      "execution_status": "NOT_RUN_IN_THIS_DESIGN_TASK",
+      "coverage_claim": "REFERENCE_ONLY"
+    },
+    {
+      "file": "apps/server-go/internal/platform/database/transaction_test.go",
+      "test_names": [
+        "TestHistoryCorrelationAndSafeQueryFailure"
+      ],
+      "environment_gates": [
+        "DB_DSN",
+        "FIXPRO_INTEGRATION"
+      ],
+      "execution_status": "NOT_RUN_IN_THIS_DESIGN_TASK",
+      "coverage_claim": "REFERENCE_ONLY"
+    },
+    {
+      "file": "apps/server-go/internal/platform/httpx/middleware_test.go",
+      "test_names": [
+        "TestRequestIDsAndFinalStatus",
+        "TestRootAndPanicBoundaries",
+        "TestMiddlewarePreservesWriterCapabilities",
+        "TestConcurrentIdentityIsolation",
+        "TestUnwrapCause",
+        "TestUnmatchedAndMethodDenied"
+      ],
+      "environment_gates": [],
+      "execution_status": "NOT_RUN_IN_THIS_DESIGN_TASK",
+      "coverage_claim": "REFERENCE_ONLY"
+    },
+    {
+      "file": "apps/server-go/internal/platform/httpx/response_test.go",
+      "test_names": [
+        "TestFailureHidesInternalError"
+      ],
+      "environment_gates": [],
+      "execution_status": "NOT_RUN_IN_THIS_DESIGN_TASK",
+      "coverage_claim": "REFERENCE_ONLY"
+    },
+    {
+      "file": "apps/server-go/internal/platform/logging/logging_test.go",
+      "test_names": [
+        "TestSafetySamplingAndReservedFields",
+        "TestSafeRootCause",
+        "TestLimitsAndConfig",
+        "TestJobsRecoverContinueAndCount",
+        "TestUnknownErrorsAreNotSerialized"
+      ],
+      "environment_gates": [],
+      "execution_status": "NOT_RUN_IN_THIS_DESIGN_TASK",
+      "coverage_claim": "REFERENCE_ONLY"
+    },
+    {
+      "file": "apps/server-go/internal/platform/wechat/client_test.go",
+      "test_names": [
+        "TestGatewayCodesAndTokenCache",
+        "TestGatewayFailureSanitized",
+        "TestPhoneFailuresAndControlledRefresh"
+      ],
+      "environment_gates": [],
+      "execution_status": "NOT_RUN_IN_THIS_DESIGN_TASK",
+      "coverage_claim": "REFERENCE_ONLY"
+    },
+    {
+      "file": "apps/server-go/internal/workforce/auth_handler_test.go",
+      "test_names": [
+        "TestValidWorkerMobile"
+      ],
+      "environment_gates": [],
+      "execution_status": "NOT_RUN_IN_THIS_DESIGN_TASK",
+      "coverage_claim": "REFERENCE_ONLY"
+    },
+    {
+      "file": "apps/server-go/test/integration/f6_test.go",
+      "test_names": [
+        "TestF6MigrationAndConcurrentVersion",
+        "TestF6CustomerCannotReadOtherCustomerOrder"
+      ],
+      "environment_gates": [
+        "DB_DSN",
+        "FIXPRO_INTEGRATION"
+      ],
+      "execution_status": "NOT_RUN_IN_THIS_DESIGN_TASK",
+      "coverage_claim": "REFERENCE_ONLY"
+    },
+    {
+      "file": "deploy/cloudbase/payment-bridge/test.cjs",
+      "test_names": [
+        "bridge signatures bind method, path, timestamp, nonce and body",
+        "config requires secrets, keys and HTTPS",
+        "payment event rejects unrelated merchant/app/currency",
+        "prepay takes OpenID and amount only from authenticated Go response",
+        "channel responses with wrong signature or public key ID are rejected",
+        "encrypted notifications require valid Wechat signature and AES-GCM authentication",
+        "forged plaintext success is only a query hint and cannot trigger business receipt"
+      ],
+      "environment_gates": [],
+      "execution_status": "NOT_RUN_IN_THIS_DESIGN_TASK",
+      "coverage_claim": "REFERENCE_ONLY"
+    },
+    {
+      "file": "deploy/observability/probe/test_probe.py",
+      "test_names": [
+        "test_request_to_log_and_job_liveness",
+        "test_failed_api_is_distinct_from_missing_logs"
+      ],
+      "environment_gates": [],
+      "execution_status": "NOT_RUN_IN_THIS_DESIGN_TASK",
+      "coverage_claim": "REFERENCE_ONLY"
+    },
+    {
+      "file": "scripts/test-log-diagnostics.mjs",
+      "test_names": [],
+      "environment_gates": [],
+      "execution_status": "NOT_RUN_IN_THIS_DESIGN_TASK",
+      "coverage_claim": "REFERENCE_ONLY"
+    },
+    {
+      "file": "scripts/test-mini-cart-checkout.cjs",
+      "test_names": [
+        "selection, distinct item count, real totals and selected-only checkout; no demand writes/downloads",
+        "unexpected synchronous apply failure releases checkout lock",
+        "concurrent checkout taps navigate once; selection locked while verifying",
+        "newer refresh wins; unload and session reset ignore old private responses",
+        "stable ID updates after reorder, selection survives quantity/detail round trip and bounds",
+        "update failure and deletion cancellation/failure keep data and recover controls",
+        "last unavailable item remains removable and long press confirms only once, suppressing tail click",
+        "swipe and vertical scroll suppress tail navigation; quantity/selection controls are excluded from row gestures",
+        "image handling preserves absolute URLs and fallback does not affect selection"
+      ],
+      "environment_gates": [],
+      "execution_status": "NOT_RUN_IN_THIS_DESIGN_TASK",
+      "coverage_claim": "REFERENCE_ONLY"
+    },
+    {
+      "file": "scripts/test-mini-checkout.cjs",
+      "test_names": [
+        "default address and no notes: select daytime then submit direct service only",
+        "retry preserves selected cart IDs after one-time storage was consumed",
+        "missing fields locate the correct row; cancelling appointment leaves confirmed value",
+        "address return preserves draft and uploading prevents order creation",
+        "unknown create result reuses key and skips saving deleted cart items on retry",
+        "background order refresh cannot silently advance a dirty demand draft version",
+        "media picker cannot upload previous-session files after identity changes",
+        "failed upload is not a valid attachment and retry attaches by stable service ID",
+        "selected cart notes and image/video IDs reach checkout unchanged and remain editable"
+      ],
+      "environment_gates": [],
+      "execution_status": "NOT_RUN_IN_THIS_DESIGN_TASK",
+      "coverage_claim": "REFERENCE_ONLY"
+    },
+    {
+      "file": "scripts/test-mini-home.cjs",
+      "test_names": [
+        "目录成功时，私有购物车失败不影响公开服务展示",
+        "目录失败与真正空目录区分，重试后可恢复",
+        "游客不请求私有购物车，身份切换后不回写旧数量",
+        "快速刷新与离开页面后，旧响应不会覆盖当前页面",
+        "类别改序不改变图标，未知类别回退，八类入口与真实价格保留",
+        "推荐服务去重，分类与详情跳转继续传真实 ID"
+      ],
+      "environment_gates": [],
+      "execution_status": "NOT_RUN_IN_THIS_DESIGN_TASK",
+      "coverage_claim": "REFERENCE_ONLY"
+    },
+    {
+      "file": "scripts/test-mini-payment.cjs",
+      "test_names": [
+        "develop device selection distinguishes simulator and phone and fails closed",
+        "explicit local success writes mock transaction and never opens real cashier",
+        "simulated cancel, failure and pending never report paid",
+        "disabled simulator and remote services never silently enable mock",
+        "phone cannot fall back to local mock",
+        "phone uses real prepay and cancellation never writes mock success"
+      ],
+      "environment_gates": [],
+      "execution_status": "NOT_RUN_IN_THIS_DESIGN_TASK",
+      "coverage_claim": "REFERENCE_ONLY"
+    },
+    {
+      "file": "scripts/test-mini-shopping.cjs",
+      "test_names": [],
+      "environment_gates": [],
+      "execution_status": "NOT_RUN_IN_THIS_DESIGN_TASK",
+      "coverage_claim": "REFERENCE_ONLY"
+    }
+  ],
+  "ci": {
+    "frontend": "npm run check；当前CI未执行mini:test:*行为脚本",
+    "backend": "go test与race；当前仅DASHBOARD_TEST_DSN已配置，其他数据库环境门禁仍可能SKIP。",
+    "database_gates": [
+      "DASHBOARD_TEST_DSN",
+      "PAYMENT_TEST_DSN",
+      "ORDER_TEST_DSN",
+      "CATALOG_TEST_DSN",
+      "CUSTOMER_TEST_DSN",
+      "CUSTOMER_CLEANUP_TEST_DSN",
+      "FIXPRO_INTEGRATION=1 + DB_DSN；部分故障测试要求库名包含fixpro_logging_test"
+    ]
+  }
+}

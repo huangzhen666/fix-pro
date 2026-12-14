@@ -1,11 +1,13 @@
 package fulfillment
 
 import (
-	"github.com/fixpro/server/internal/platform/auth"
-	"github.com/fixpro/server/internal/platform/httpx"
 	"net/http"
 	"strconv"
 	"strings"
+
+	"github.com/fixpro/server/internal/media"
+	"github.com/fixpro/server/internal/platform/auth"
+	"github.com/fixpro/server/internal/platform/httpx"
 )
 
 type Handler struct{ service *Service }
@@ -243,7 +245,9 @@ func (h *Handler) WorkerReturn(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) WorkerList(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.From(r.Context())
-	out, err := h.service.WorkOrders(r.Context(), p.OrgID, r.URL.Query().Get("status"), p.SubjectID, "", "", 1, 100)
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	size, _ := strconv.Atoi(r.URL.Query().Get("pageSize"))
+	out, err := h.service.WorkOrders(r.Context(), p.OrgID, r.URL.Query().Get("status"), p.SubjectID, r.URL.Query().Get("q"), "", page, size)
 	if err != nil {
 		httpx.Failure(w, r, err)
 		return
@@ -292,17 +296,12 @@ func (h *Handler) UploadEvidence(w http.ResponseWriter, r *http.Request) {
 		httpx.Failure(w, r, err)
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 52<<20)
-	if err = r.ParseMultipartForm(1 << 20); err != nil {
-		httpx.Failure(w, r, httpx.E("MEDIA_SIZE_EXCEEDED", "图片或视频超过大小限制", 413))
-		return
-	}
-	f, fh, err := r.FormFile("file")
+	fh, err := media.ReadUpload(w, r, media.MaxVideoBytes)
 	if err != nil {
-		httpx.Failure(w, r, httpx.E("MEDIA_NOT_FOUND", "请选择图片或视频", 400))
+		httpx.Failure(w, r, err)
 		return
 	}
-	_ = f.Close()
+	defer r.MultipartForm.RemoveAll()
 	out, err := h.service.UploadEvidence(r.Context(), p, id, fh)
 	if err != nil {
 		httpx.Failure(w, r, err)
@@ -493,4 +492,69 @@ func (h *Handler) WorkOrderTimeline(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.Success(w, r, map[string]any{"items": out})
+}
+
+func (h *Handler) ReplaceEvidence(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	id, err := httpx.PathID(r, "id")
+	if err != nil {
+		httpx.Failure(w, r, err)
+		return
+	}
+	eid, err := httpx.PathID(r, "evidenceId")
+	if err != nil {
+		httpx.Failure(w, r, err)
+		return
+	}
+	var req ReplaceEvidenceRequest
+	if err = httpx.DecodeJSON(w, r, &req); err == nil {
+		err = h.service.ReplaceEvidence(r.Context(), p, id, eid, req)
+	}
+	if err != nil {
+		httpx.Failure(w, r, err)
+		return
+	}
+	httpx.Success(w, r, map[string]bool{"updated": true})
+}
+
+func (h *Handler) DeleteEvidence(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	id, err := httpx.PathID(r, "id")
+	if err != nil {
+		httpx.Failure(w, r, err)
+		return
+	}
+	eid, err := httpx.PathID(r, "evidenceId")
+	if err != nil {
+		httpx.Failure(w, r, err)
+		return
+	}
+	var req ReplaceEvidenceRequest
+	if err = httpx.DecodeJSON(w, r, &req); err == nil {
+		err = h.service.DeleteEvidence(r.Context(), p, id, eid, req)
+	}
+	if err != nil {
+		httpx.Failure(w, r, err)
+		return
+	}
+	httpx.Success(w, r, map[string]bool{"updated": true})
+}
+
+func (h *Handler) ScheduleFollowup(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	id, err := httpx.PathID(r, "id")
+	if err != nil {
+		httpx.Failure(w, r, err)
+		return
+	}
+	var req FollowupRequest
+	if err = httpx.DecodeJSON(w, r, &req); err != nil {
+		httpx.Failure(w, r, err)
+		return
+	}
+	if err = h.service.ScheduleFollowup(r.Context(), p, id, req); err != nil {
+		httpx.Failure(w, r, err)
+		return
+	}
+	httpx.Success(w, r, map[string]bool{"updated": true})
 }

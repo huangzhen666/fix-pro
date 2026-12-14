@@ -1,0 +1,1663 @@
+{
+  "schema_version": "1.0",
+  "source": "apps/server-go/internal/app/app.go",
+  "route_count": 125,
+  "note": "接口与流程的关联清单，不代表每个业务分支已执行；{command}取ACCEPT/REJECT/ARRIVE/START，{action}按payment handler及bridge协议展开。",
+  "routes": [
+    {
+      "id": "R001",
+      "method": "GET",
+      "path": "/actuator/health",
+      "access": "PUBLIC",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F29",
+        "F30"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 111
+    },
+    {
+      "id": "R002",
+      "method": "GET",
+      "path": "/api/v1/public/ping",
+      "access": "PUBLIC",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F29",
+        "F30"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 118
+    },
+    {
+      "id": "R003",
+      "method": "GET",
+      "path": "/api/v1/public/media/{id}",
+      "access": "PUBLIC",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F27"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 121
+    },
+    {
+      "id": "R004",
+      "method": "GET",
+      "path": "/api/v1/catalog/services",
+      "access": "PUBLIC",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F01",
+        "F14"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 122
+    },
+    {
+      "id": "R005",
+      "method": "GET",
+      "path": "/api/v1/catalog/services/{id}",
+      "access": "PUBLIC",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F01",
+        "F14"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 123
+    },
+    {
+      "id": "R006",
+      "method": "GET",
+      "path": "/api/v1/catalog/categories",
+      "access": "PUBLIC",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F01",
+        "F14"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 124
+    },
+    {
+      "id": "R007",
+      "method": "POST",
+      "path": "/api/v1/admin/auth/login",
+      "access": "PUBLIC_LOGIN",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F11"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 160
+    },
+    {
+      "id": "R008",
+      "method": "POST",
+      "path": "/api/v1/admin/auth/logout",
+      "access": "ADMIN",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F11"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 161
+    },
+    {
+      "id": "R009",
+      "method": "GET",
+      "path": "/api/v1/admin/auth/me",
+      "access": "ADMIN",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F11"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 162
+    },
+    {
+      "id": "R010",
+      "method": "POST",
+      "path": "/api/v1/admin/auth/password",
+      "access": "ADMIN",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F11"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 163
+    },
+    {
+      "id": "R011",
+      "method": "GET",
+      "path": "/api/v1/admin/permissions",
+      "access": "ADMIN",
+      "permission": "admin.role.view",
+      "condition": null,
+      "flow_ids": [
+        "F12"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 164
+    },
+    {
+      "id": "R012",
+      "method": "GET",
+      "path": "/api/v1/admin/roles",
+      "access": "ADMIN",
+      "permission": "admin.role.view",
+      "condition": null,
+      "flow_ids": [
+        "F12"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 165
+    },
+    {
+      "id": "R013",
+      "method": "GET",
+      "path": "/api/v1/admin/roles/{id}",
+      "access": "ADMIN",
+      "permission": "admin.role.view",
+      "condition": null,
+      "flow_ids": [
+        "F12"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 166
+    },
+    {
+      "id": "R014",
+      "method": "POST",
+      "path": "/api/v1/admin/roles",
+      "access": "ADMIN",
+      "permission": "admin.role.create",
+      "condition": null,
+      "flow_ids": [
+        "F12"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 167
+    },
+    {
+      "id": "R015",
+      "method": "PUT",
+      "path": "/api/v1/admin/roles/{id}",
+      "access": "ADMIN",
+      "permission": "admin.role.update",
+      "condition": null,
+      "flow_ids": [
+        "F12"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 168
+    },
+    {
+      "id": "R016",
+      "method": "DELETE",
+      "path": "/api/v1/admin/roles/{id}",
+      "access": "ADMIN",
+      "permission": "admin.role.delete",
+      "condition": null,
+      "flow_ids": [
+        "F12"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 169
+    },
+    {
+      "id": "R017",
+      "method": "GET",
+      "path": "/api/v1/admin/users",
+      "access": "ADMIN",
+      "permission": "admin.user.view",
+      "condition": null,
+      "flow_ids": [
+        "F12"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 170
+    },
+    {
+      "id": "R018",
+      "method": "POST",
+      "path": "/api/v1/admin/users",
+      "access": "ADMIN",
+      "permission": "admin.user.create",
+      "condition": null,
+      "flow_ids": [
+        "F12"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 171
+    },
+    {
+      "id": "R019",
+      "method": "PUT",
+      "path": "/api/v1/admin/users/{id}",
+      "access": "ADMIN",
+      "permission": "admin.user.update",
+      "condition": null,
+      "flow_ids": [
+        "F12"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 172
+    },
+    {
+      "id": "R020",
+      "method": "POST",
+      "path": "/api/v1/admin/users/{id}/status",
+      "access": "ADMIN",
+      "permission": "admin.user.disable",
+      "condition": null,
+      "flow_ids": [
+        "F12"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 173
+    },
+    {
+      "id": "R021",
+      "method": "POST",
+      "path": "/api/v1/admin/users/{id}/reset-password",
+      "access": "ADMIN",
+      "permission": "admin.user.reset_password",
+      "condition": null,
+      "flow_ids": [
+        "F12"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 174
+    },
+    {
+      "id": "R022",
+      "method": "GET",
+      "path": "/api/v1/admin/users/{id}/permissions",
+      "access": "ADMIN",
+      "permission": "admin.user.view",
+      "condition": null,
+      "flow_ids": [
+        "F12"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 175
+    },
+    {
+      "id": "R023",
+      "method": "GET",
+      "path": "/api/v1/admin/audit-logs",
+      "access": "ADMIN",
+      "permission": "audit.view",
+      "condition": null,
+      "flow_ids": [
+        "F12"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 176
+    },
+    {
+      "id": "R024",
+      "method": "GET",
+      "path": "/api/v1/admin/dashboard",
+      "access": "ADMIN",
+      "permission": "dashboard.view",
+      "condition": null,
+      "flow_ids": [
+        "F13"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 177
+    },
+    {
+      "id": "R025",
+      "method": "POST",
+      "path": "/api/v1/admin/media/images",
+      "access": "ADMIN",
+      "permission": "media.manage",
+      "condition": null,
+      "flow_ids": [
+        "F27",
+        "F14",
+        "F16"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 178
+    },
+    {
+      "id": "R026",
+      "method": "POST",
+      "path": "/api/v1/admin/media/worker",
+      "access": "ADMIN",
+      "permission": "media.manage",
+      "condition": null,
+      "flow_ids": [
+        "F27",
+        "F14",
+        "F16"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 179
+    },
+    {
+      "id": "R027",
+      "method": "GET",
+      "path": "/api/v1/admin/media/{id}/content",
+      "access": "ADMIN",
+      "permission": "media.manage",
+      "condition": null,
+      "flow_ids": [
+        "F27",
+        "F14",
+        "F16"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 180
+    },
+    {
+      "id": "R028",
+      "method": "DELETE",
+      "path": "/api/v1/admin/media/{id}",
+      "access": "ADMIN",
+      "permission": "media.manage",
+      "condition": null,
+      "flow_ids": [
+        "F27",
+        "F14",
+        "F16"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 181
+    },
+    {
+      "id": "R029",
+      "method": "GET",
+      "path": "/api/v1/admin/catalog/categories",
+      "access": "ADMIN",
+      "permission": "catalog.category.view",
+      "condition": null,
+      "flow_ids": [
+        "F14"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 182
+    },
+    {
+      "id": "R030",
+      "method": "POST",
+      "path": "/api/v1/admin/catalog/categories",
+      "access": "ADMIN",
+      "permission": "catalog.category.manage",
+      "condition": null,
+      "flow_ids": [
+        "F14"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 183
+    },
+    {
+      "id": "R031",
+      "method": "PUT",
+      "path": "/api/v1/admin/catalog/categories/{id}",
+      "access": "ADMIN",
+      "permission": "catalog.category.manage",
+      "condition": null,
+      "flow_ids": [
+        "F14"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 184
+    },
+    {
+      "id": "R032",
+      "method": "POST",
+      "path": "/api/v1/admin/catalog/categories/{id}/status",
+      "access": "ADMIN",
+      "permission": "catalog.category.manage",
+      "condition": null,
+      "flow_ids": [
+        "F14"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 185
+    },
+    {
+      "id": "R033",
+      "method": "GET",
+      "path": "/api/v1/admin/catalog/skus",
+      "access": "ADMIN",
+      "permission": "catalog.sku.view",
+      "condition": null,
+      "flow_ids": [
+        "F14"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 186
+    },
+    {
+      "id": "R034",
+      "method": "GET",
+      "path": "/api/v1/admin/catalog/skus/{id}",
+      "access": "ADMIN",
+      "permission": "catalog.sku.view",
+      "condition": null,
+      "flow_ids": [
+        "F14"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 187
+    },
+    {
+      "id": "R035",
+      "method": "POST",
+      "path": "/api/v1/admin/catalog/skus",
+      "access": "ADMIN",
+      "permission": "catalog.sku.create",
+      "condition": null,
+      "flow_ids": [
+        "F14"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 188
+    },
+    {
+      "id": "R036",
+      "method": "PUT",
+      "path": "/api/v1/admin/catalog/skus/{id}",
+      "access": "ADMIN",
+      "permission": "catalog.sku.update",
+      "condition": null,
+      "flow_ids": [
+        "F14"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 189
+    },
+    {
+      "id": "R037",
+      "method": "POST",
+      "path": "/api/v1/admin/catalog/skus/{id}/publish",
+      "access": "ADMIN",
+      "permission": "catalog.sku.publish",
+      "condition": null,
+      "flow_ids": [
+        "F14"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 190
+    },
+    {
+      "id": "R038",
+      "method": "POST",
+      "path": "/api/v1/admin/catalog/skus/{id}/off-shelf",
+      "access": "ADMIN",
+      "permission": "catalog.sku.publish",
+      "condition": null,
+      "flow_ids": [
+        "F14"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 191
+    },
+    {
+      "id": "R039",
+      "method": "GET",
+      "path": "/api/v1/admin/orders/{id}/payment",
+      "access": "ADMIN",
+      "permission": "order.view",
+      "condition": null,
+      "flow_ids": [
+        "F08",
+        "F09"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 192
+    },
+    {
+      "id": "R040",
+      "method": "POST",
+      "path": "/api/v1/admin/orders/{id}/refunds",
+      "access": "ADMIN",
+      "permission": "payment.refund",
+      "condition": null,
+      "flow_ids": [
+        "F09"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 193
+    },
+    {
+      "id": "R041",
+      "method": "GET",
+      "path": "/api/v1/admin/orders",
+      "access": "ADMIN",
+      "permission": "order.view",
+      "condition": null,
+      "flow_ids": [
+        "F18"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 194
+    },
+    {
+      "id": "R042",
+      "method": "GET",
+      "path": "/api/v1/admin/orders/{id}",
+      "access": "ADMIN",
+      "permission": "order.view",
+      "condition": null,
+      "flow_ids": [
+        "F18"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 195
+    },
+    {
+      "id": "R043",
+      "method": "POST",
+      "path": "/api/v1/admin/orders/{id}/confirm",
+      "access": "ADMIN",
+      "permission": "order.confirm",
+      "condition": null,
+      "flow_ids": [
+        "F18"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 196
+    },
+    {
+      "id": "R044",
+      "method": "POST",
+      "path": "/api/v1/admin/orders/{id}/reject",
+      "access": "ADMIN",
+      "permission": "order.confirm",
+      "condition": null,
+      "flow_ids": [
+        "F18"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 197
+    },
+    {
+      "id": "R045",
+      "method": "GET",
+      "path": "/api/v1/admin/worker-trades",
+      "access": "ADMIN",
+      "permission": "worker.skill.view",
+      "condition": null,
+      "flow_ids": [
+        "F15"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 198
+    },
+    {
+      "id": "R046",
+      "method": "POST",
+      "path": "/api/v1/admin/worker-trades",
+      "access": "ADMIN",
+      "permission": "worker.skill.manage",
+      "condition": null,
+      "flow_ids": [
+        "F15"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 199
+    },
+    {
+      "id": "R047",
+      "method": "PUT",
+      "path": "/api/v1/admin/worker-trades/{id}",
+      "access": "ADMIN",
+      "permission": "worker.skill.manage",
+      "condition": null,
+      "flow_ids": [
+        "F15"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 200
+    },
+    {
+      "id": "R048",
+      "method": "POST",
+      "path": "/api/v1/admin/worker-trades/{id}/status",
+      "access": "ADMIN",
+      "permission": "worker.skill.manage",
+      "condition": null,
+      "flow_ids": [
+        "F15"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 201
+    },
+    {
+      "id": "R049",
+      "method": "DELETE",
+      "path": "/api/v1/admin/worker-trades/{id}",
+      "access": "ADMIN",
+      "permission": "worker.skill.manage",
+      "condition": null,
+      "flow_ids": [
+        "F15"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 202
+    },
+    {
+      "id": "R050",
+      "method": "GET",
+      "path": "/api/v1/admin/worker-skills",
+      "access": "ADMIN",
+      "permission": "worker.skill.view",
+      "condition": null,
+      "flow_ids": [
+        "F15"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 203
+    },
+    {
+      "id": "R051",
+      "method": "POST",
+      "path": "/api/v1/admin/worker-skills",
+      "access": "ADMIN",
+      "permission": "worker.skill.manage",
+      "condition": null,
+      "flow_ids": [
+        "F15"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 204
+    },
+    {
+      "id": "R052",
+      "method": "PUT",
+      "path": "/api/v1/admin/worker-skills/{id}",
+      "access": "ADMIN",
+      "permission": "worker.skill.manage",
+      "condition": null,
+      "flow_ids": [
+        "F15"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 205
+    },
+    {
+      "id": "R053",
+      "method": "POST",
+      "path": "/api/v1/admin/worker-skills/{id}/status",
+      "access": "ADMIN",
+      "permission": "worker.skill.manage",
+      "condition": null,
+      "flow_ids": [
+        "F15"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 206
+    },
+    {
+      "id": "R054",
+      "method": "DELETE",
+      "path": "/api/v1/admin/worker-skills/{id}",
+      "access": "ADMIN",
+      "permission": "worker.skill.manage",
+      "condition": null,
+      "flow_ids": [
+        "F15"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 207
+    },
+    {
+      "id": "R055",
+      "method": "GET",
+      "path": "/api/v1/admin/workers",
+      "access": "ADMIN",
+      "permission": "worker.view",
+      "condition": null,
+      "flow_ids": [
+        "F16"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 208
+    },
+    {
+      "id": "R056",
+      "method": "POST",
+      "path": "/api/v1/admin/workers",
+      "access": "ADMIN",
+      "permission": "worker.manage",
+      "condition": null,
+      "flow_ids": [
+        "F16"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 209
+    },
+    {
+      "id": "R057",
+      "method": "GET",
+      "path": "/api/v1/admin/workers/{id}",
+      "access": "ADMIN",
+      "permission": "worker.view",
+      "condition": null,
+      "flow_ids": [
+        "F16"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 210
+    },
+    {
+      "id": "R058",
+      "method": "PUT",
+      "path": "/api/v1/admin/workers/{id}",
+      "access": "ADMIN",
+      "permission": "worker.manage",
+      "condition": null,
+      "flow_ids": [
+        "F16"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 211
+    },
+    {
+      "id": "R059",
+      "method": "POST",
+      "path": "/api/v1/admin/workers/{id}/activate",
+      "access": "ADMIN",
+      "permission": "worker.manage",
+      "condition": null,
+      "flow_ids": [
+        "F16"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 212
+    },
+    {
+      "id": "R060",
+      "method": "POST",
+      "path": "/api/v1/admin/workers/{id}/disable",
+      "access": "ADMIN",
+      "permission": "worker.manage",
+      "condition": null,
+      "flow_ids": [
+        "F16"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 213
+    },
+    {
+      "id": "R061",
+      "method": "POST",
+      "path": "/api/v1/admin/workers/{id}/reset-password",
+      "access": "ADMIN",
+      "permission": "worker.reset_password",
+      "condition": null,
+      "flow_ids": [
+        "F16"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 214
+    },
+    {
+      "id": "R062",
+      "method": "GET",
+      "path": "/api/v1/admin/workers/candidates",
+      "access": "ADMIN",
+      "permission": "worker.view",
+      "condition": null,
+      "flow_ids": [
+        "F19"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 215
+    },
+    {
+      "id": "R063",
+      "method": "GET",
+      "path": "/api/v1/admin/work-orders",
+      "access": "ADMIN",
+      "permission": "fulfillment.view",
+      "condition": null,
+      "flow_ids": [
+        "F19",
+        "F20"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 216
+    },
+    {
+      "id": "R064",
+      "method": "GET",
+      "path": "/api/v1/admin/work-orders/{id}",
+      "access": "ADMIN",
+      "permission": "fulfillment.view",
+      "condition": null,
+      "flow_ids": [
+        "F19",
+        "F20"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 217
+    },
+    {
+      "id": "R065",
+      "method": "POST",
+      "path": "/api/v1/admin/work-orders/{id}/assign",
+      "access": "ADMIN",
+      "permission": "fulfillment.dispatch",
+      "condition": null,
+      "flow_ids": [
+        "F19",
+        "F20"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 218
+    },
+    {
+      "id": "R066",
+      "method": "POST",
+      "path": "/api/v1/admin/work-orders/{id}/reassign",
+      "access": "ADMIN",
+      "permission": "fulfillment.dispatch",
+      "condition": null,
+      "flow_ids": [
+        "F19",
+        "F20"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 219
+    },
+    {
+      "id": "R067",
+      "method": "POST",
+      "path": "/api/v1/admin/work-orders/{id}/recall",
+      "access": "ADMIN",
+      "permission": "fulfillment.dispatch",
+      "condition": null,
+      "flow_ids": [
+        "F19",
+        "F20"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 220
+    },
+    {
+      "id": "R068",
+      "method": "POST",
+      "path": "/api/v1/admin/work-orders/{id}/reschedule",
+      "access": "ADMIN",
+      "permission": "fulfillment.reschedule",
+      "condition": null,
+      "flow_ids": [
+        "F19",
+        "F20"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 221
+    },
+    {
+      "id": "R069",
+      "method": "POST",
+      "path": "/api/v1/admin/work-orders/{id}/completion-review",
+      "access": "ADMIN",
+      "permission": "fulfillment.qa_review",
+      "condition": null,
+      "flow_ids": [
+        "F23"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 222
+    },
+    {
+      "id": "R070",
+      "method": "POST",
+      "path": "/api/v1/admin/work-orders/{id}/internal-review",
+      "access": "ADMIN",
+      "permission": "fulfillment.director_review",
+      "condition": null,
+      "flow_ids": [
+        "F23"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 223
+    },
+    {
+      "id": "R071",
+      "method": "POST",
+      "path": "/api/v1/admin/work-orders/{id}/customer-service-confirmation",
+      "access": "ADMIN",
+      "permission": "fulfillment.customer_service",
+      "condition": null,
+      "flow_ids": [
+        "F24"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 224
+    },
+    {
+      "id": "R072",
+      "method": "GET",
+      "path": "/api/v1/admin/work-orders/{id}/timeline",
+      "access": "ADMIN",
+      "permission": "fulfillment.view",
+      "condition": null,
+      "flow_ids": [
+        "F19",
+        "F20"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 225
+    },
+    {
+      "id": "R073",
+      "method": "POST",
+      "path": "/api/v1/worker/auth/login",
+      "access": "PUBLIC_LOGIN",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F17"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 226
+    },
+    {
+      "id": "R074",
+      "method": "GET",
+      "path": "/api/v1/worker/auth/me",
+      "access": "WORKER",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F17"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 228
+    },
+    {
+      "id": "R075",
+      "method": "POST",
+      "path": "/api/v1/worker/auth/logout",
+      "access": "WORKER",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F17"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 229
+    },
+    {
+      "id": "R076",
+      "method": "POST",
+      "path": "/api/v1/worker/auth/password",
+      "access": "WORKER",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F17"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 230
+    },
+    {
+      "id": "R077",
+      "method": "GET",
+      "path": "/api/v1/worker/work-orders",
+      "access": "WORKER",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F20"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 246
+    },
+    {
+      "id": "R078",
+      "method": "GET",
+      "path": "/api/v1/worker/work-orders/{id}",
+      "access": "WORKER",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F20"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 247
+    },
+    {
+      "id": "R079",
+      "method": "GET",
+      "path": "/api/v1/worker/media/{id}/content",
+      "access": "WORKER",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F21",
+        "F27"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 248
+    },
+    {
+      "id": "R080",
+      "method": "POST",
+      "path": "/api/v1/worker/work-orders/{id}/{command}",
+      "access": "WORKER",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F20"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 249
+    },
+    {
+      "id": "R081",
+      "method": "POST",
+      "path": "/api/v1/worker/work-orders/{id}/reschedule",
+      "access": "WORKER",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F20"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 250
+    },
+    {
+      "id": "R082",
+      "method": "POST",
+      "path": "/api/v1/worker/work-orders/{id}/return",
+      "access": "WORKER",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F20"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 251
+    },
+    {
+      "id": "R083",
+      "method": "POST",
+      "path": "/api/v1/worker/work-orders/{id}/media/images",
+      "access": "WORKER",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F21",
+        "F27"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 252
+    },
+    {
+      "id": "R084",
+      "method": "POST",
+      "path": "/api/v1/worker/work-orders/{id}/evidence",
+      "access": "WORKER",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F21",
+        "F27"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 253
+    },
+    {
+      "id": "R085",
+      "method": "POST",
+      "path": "/api/v1/worker/work-orders/{id}/submit-completion",
+      "access": "WORKER",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F22"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 254
+    },
+    {
+      "id": "R086",
+      "method": "GET",
+      "path": "/api/v1/admin/customers/overview",
+      "access": "ADMIN",
+      "permission": "customer.view",
+      "condition": null,
+      "flow_ids": [
+        "F26"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 255
+    },
+    {
+      "id": "R087",
+      "method": "GET",
+      "path": "/api/v1/admin/customers",
+      "access": "ADMIN",
+      "permission": "customer.view",
+      "condition": null,
+      "flow_ids": [
+        "F26"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 256
+    },
+    {
+      "id": "R088",
+      "method": "GET",
+      "path": "/api/v1/admin/customers/{id}",
+      "access": "ADMIN",
+      "permission": "customer.view",
+      "condition": null,
+      "flow_ids": [
+        "F26"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 257
+    },
+    {
+      "id": "R089",
+      "method": "GET",
+      "path": "/api/v1/admin/customers/{id}/orders",
+      "access": "ADMIN",
+      "permission": "customer.view + order.view",
+      "condition": null,
+      "flow_ids": [
+        "F26"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 258
+    },
+    {
+      "id": "R090",
+      "method": "GET",
+      "path": "/api/v1/admin/customers/{id}/avatar/content",
+      "access": "ADMIN",
+      "permission": "customer.view",
+      "condition": null,
+      "flow_ids": [
+        "F26"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 259
+    },
+    {
+      "id": "R091",
+      "method": "POST",
+      "path": "/api/v1/mini/auth/phone/login",
+      "access": "PUBLIC_LOGIN",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F02"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 260
+    },
+    {
+      "id": "R092",
+      "method": "POST",
+      "path": "/api/v1/mini/auth/session/verify",
+      "access": "CUSTOMER",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F02"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 272
+    },
+    {
+      "id": "R093",
+      "method": "GET",
+      "path": "/api/v1/mini/auth/me",
+      "access": "CUSTOMER",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F02"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 273
+    },
+    {
+      "id": "R094",
+      "method": "GET",
+      "path": "/api/v1/mini/profile",
+      "access": "CUSTOMER",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F03"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 274
+    },
+    {
+      "id": "R095",
+      "method": "PUT",
+      "path": "/api/v1/mini/profile",
+      "access": "CUSTOMER",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F03"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 275
+    },
+    {
+      "id": "R096",
+      "method": "GET",
+      "path": "/api/v1/mini/checkout/contact",
+      "access": "CUSTOMER",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F06"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 276
+    },
+    {
+      "id": "R097",
+      "method": "POST",
+      "path": "/api/v1/mini/media/avatar",
+      "access": "CUSTOMER",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F03",
+        "F27"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 277
+    },
+    {
+      "id": "R098",
+      "method": "POST",
+      "path": "/api/v1/mini/media/demand",
+      "access": "CUSTOMER",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F07",
+        "F27"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 278
+    },
+    {
+      "id": "R099",
+      "method": "GET",
+      "path": "/api/v1/mini/media/{id}/content",
+      "access": "CUSTOMER",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F07",
+        "F27"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 279
+    },
+    {
+      "id": "R100",
+      "method": "DELETE",
+      "path": "/api/v1/mini/media/{id}",
+      "access": "CUSTOMER",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F07",
+        "F27"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 280
+    },
+    {
+      "id": "R101",
+      "method": "GET",
+      "path": "/api/v1/mini/cart",
+      "access": "CUSTOMER",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F05"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 281
+    },
+    {
+      "id": "R102",
+      "method": "POST",
+      "path": "/api/v1/mini/cart/items",
+      "access": "CUSTOMER",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F05"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 282
+    },
+    {
+      "id": "R103",
+      "method": "PATCH",
+      "path": "/api/v1/mini/cart/items/{id}",
+      "access": "CUSTOMER",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F05"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 283
+    },
+    {
+      "id": "R104",
+      "method": "POST",
+      "path": "/api/v1/mini/cart/items/{id}/confirm",
+      "access": "CUSTOMER",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F05"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 284
+    },
+    {
+      "id": "R105",
+      "method": "PUT",
+      "path": "/api/v1/mini/cart/items/{id}/demand",
+      "access": "CUSTOMER",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F05",
+        "F07"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 285
+    },
+    {
+      "id": "R106",
+      "method": "DELETE",
+      "path": "/api/v1/mini/cart/items/{id}",
+      "access": "CUSTOMER",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F05"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 286
+    },
+    {
+      "id": "R107",
+      "method": "GET",
+      "path": "/api/v1/mini/orders/{id}/payment",
+      "access": "CUSTOMER",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F08"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 287
+    },
+    {
+      "id": "R108",
+      "method": "POST",
+      "path": "/api/v1/mini/orders/{id}/payment",
+      "access": "CUSTOMER",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F08"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 288
+    },
+    {
+      "id": "R109",
+      "method": "POST",
+      "path": "/api/v1/mini/orders/{id}/payment/mock",
+      "access": "CUSTOMER",
+      "permission": null,
+      "condition": "APP_ENV=local AND PAYMENT_MOCK_ENABLED=true; loopback without forwarding",
+      "flow_ids": [
+        "F08"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 290
+    },
+    {
+      "id": "R110",
+      "method": "POST",
+      "path": "/api/v1/internal/payment/{action}",
+      "access": "SERVICE_SIGNATURE",
+      "permission": null,
+      "condition": "action handlers depend on enabled payment channel",
+      "flow_ids": [
+        "F08",
+        "F09"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 292
+    },
+    {
+      "id": "R111",
+      "method": "POST",
+      "path": "/api/v1/mini/orders",
+      "access": "CUSTOMER",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F06"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 293
+    },
+    {
+      "id": "R112",
+      "method": "GET",
+      "path": "/api/v1/mini/orders/{id}/demand",
+      "access": "CUSTOMER",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F07"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 294
+    },
+    {
+      "id": "R113",
+      "method": "PUT",
+      "path": "/api/v1/mini/orders/{id}/demand",
+      "access": "CUSTOMER",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F07"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 295
+    },
+    {
+      "id": "R114",
+      "method": "POST",
+      "path": "/api/v1/mini/orders/{id}/repeat",
+      "access": "CUSTOMER",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F10"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 296
+    },
+    {
+      "id": "R115",
+      "method": "GET",
+      "path": "/api/v1/mini/addresses",
+      "access": "CUSTOMER",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F04"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 297
+    },
+    {
+      "id": "R116",
+      "method": "POST",
+      "path": "/api/v1/mini/addresses",
+      "access": "CUSTOMER",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F04"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 298
+    },
+    {
+      "id": "R117",
+      "method": "PUT",
+      "path": "/api/v1/mini/addresses/{id}",
+      "access": "CUSTOMER",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F04"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 299
+    },
+    {
+      "id": "R118",
+      "method": "POST",
+      "path": "/api/v1/mini/addresses/{id}/default",
+      "access": "CUSTOMER",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F04"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 300
+    },
+    {
+      "id": "R119",
+      "method": "DELETE",
+      "path": "/api/v1/mini/addresses/{id}",
+      "access": "CUSTOMER",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F04"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 301
+    },
+    {
+      "id": "R120",
+      "method": "GET",
+      "path": "/api/v1/mini/orders",
+      "access": "CUSTOMER",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F10"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 302
+    },
+    {
+      "id": "R121",
+      "method": "GET",
+      "path": "/api/v1/mini/orders/{id}",
+      "access": "CUSTOMER",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F10"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 303
+    },
+    {
+      "id": "R122",
+      "method": "GET",
+      "path": "/api/v1/mini/work-orders/{id}",
+      "access": "CUSTOMER",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F10"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 304
+    },
+    {
+      "id": "R123",
+      "method": "POST",
+      "path": "/api/v1/mini/work-orders/{id}/acceptance",
+      "access": "CUSTOMER",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F23"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 305
+    },
+    {
+      "id": "R124",
+      "method": "POST",
+      "path": "/api/v1/mini/work-orders/{id}/rating",
+      "access": "CUSTOMER",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F25"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 306
+    },
+    {
+      "id": "R125",
+      "method": "GET",
+      "path": "/api/v1/mini/work-orders/{id}/timeline",
+      "access": "CUSTOMER",
+      "permission": null,
+      "condition": null,
+      "flow_ids": [
+        "F10"
+      ],
+      "source": "apps/server-go/internal/app/app.go",
+      "line": 307
+    }
+  ]
+}

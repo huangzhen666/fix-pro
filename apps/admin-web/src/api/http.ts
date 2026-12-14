@@ -1,5 +1,6 @@
 import { operation, safeId, safeCode, type Diagnostic } from './diagnostics'
 import { useAuthStore } from '../stores/authStore'
+import { prepareImageUpload } from '../utils/upload-image'
 
 export interface ApiResponse<T> {
   code: string
@@ -66,8 +67,8 @@ export async function apiBlob(path: string): Promise<Blob> {
   try { return await response.blob() } catch { throw failure(path, id, response, 'MEDIA_READ_FAILED', '媒体读取失败') }
 }
 
-export async function uploadFile(path: string, file: File): Promise<{ id: string; mediaType: string; contentType?: string; size?: number }> {
+export async function uploadImage(path: string, file: File, avatar = false): Promise<{ id: string; mediaType: string; contentType?: string; size?: number }> {
   const form = new FormData()
-  form.append('file', file)
+  form.append('file', await prepareImageUpload(file, avatar))
   return apiRequest(path, { method: 'POST', body: form })
 }

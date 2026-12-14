@@ -25,8 +25,9 @@ import (
 )
 
 type Service struct {
-	db         *sql.DB
-	paymentTTL time.Duration
+	db           *sql.DB
+	paymentTTL   time.Duration
+	bookingLimit int
 }
 
 func New(db *sql.DB) *Service { return &Service{db: db, paymentTTL: 15 * time.Minute} }
@@ -36,6 +37,8 @@ func (s *Service) SetPaymentTTL(ttl time.Duration) {
 		s.paymentTTL = ttl
 	}
 }
+
+func (s *Service) SetBookingLimit(limit int) { s.bookingLimit = limit }
 
 type DirectItem struct {
 	SKUID             string   `json:"skuId"`
@@ -62,16 +65,19 @@ type Result struct {
 	CreatedAt   time.Time `json:"createdAt"`
 }
 type Summary struct {
-	ID            string    `json:"id"`
-	OrderNo       string    `json:"orderNo"`
-	Status        string    `json:"status"`
-	CancelReason  string    `json:"cancelReason,omitempty"`
-	ContactName   string    `json:"contactName"`
-	ContactMobile string    `json:"contactMobile"`
-	TotalAmount   int64     `json:"totalAmount"`
-	ItemCount     int       `json:"itemCount"`
-	CreatedAt     time.Time `json:"createdAt"`
-	Version       int       `json:"version"`
+	PaymentRequired bool      `json:"paymentRequired"`
+	PaidAmount      int64     `json:"paidAmount"`
+	RefundedAmount  int64     `json:"refundedAmount"`
+	ID              string    `json:"id"`
+	OrderNo         string    `json:"orderNo"`
+	Status          string    `json:"status"`
+	CancelReason    string    `json:"cancelReason,omitempty"`
+	ContactName     string    `json:"contactName"`
+	ContactMobile   string    `json:"contactMobile"`
+	TotalAmount     int64     `json:"totalAmount"`
+	ItemCount       int       `json:"itemCount"`
+	CreatedAt       time.Time `json:"createdAt"`
+	Version         int       `json:"version"`
 }
 type Page struct {
 	Items    []Summary `json:"items"`
@@ -363,6 +369,13 @@ func (s *Service) Create(ctx context.Context, p auth.Principal, key string, w Wr
 		return Result{}, httpx.E("ORDER_AMOUNT_INVALID", "订单金额必须大于零", 400)
 	}
 	var orderID int64
+	skus := make([]int64, 0, len(items))
+	for _, item := range items {
+		skus = append(skus, item.sku)
+	}
+	if e = s.checkBookingCapacity(ctx, tx, p.OrgID, date, w.AppointmentSlot, skus); e != nil {
+		return Result{}, e
+	}
 	e = tx.QueryRowContext(ctx, `INSERT INTO customer_order(org_id,order_no,customer_id,contact_name,contact_mobile,service_address,order_type,status,total_amount,paid_amount,item_count,appointment_at,appointment_slot,payment_expires_at) VALUES($1,$2,$3,$4,$5,$6,'SERVICE',$7,$8,0,$9,$10,$11,$12) RETURNING id`, p.OrgID, orderNo, p.SubjectID, strings.TrimSpace(w.ContactName), w.ContactMobile, strings.TrimSpace(w.ServiceAddress), fulfillment.OrderPendingConfirmation, total, count, appointmentAt, w.AppointmentSlot, time.Now().Add(s.paymentTTL)).Scan(&orderID)
 	if e != nil {
 		return Result{}, e
@@ -551,12 +564,22 @@ func (s *Service) List(ctx context.Context, org int64, key, status, contact, cre
 	}
 	q := "%" + strings.TrimSpace(key) + "%"
 	c := "%" + strings.TrimSpace(contact) + "%"
-	where := `org_id=$8 AND ($1='' OR order_no ILIKE $1 OR contact_name ILIKE $1 OR contact_mobile ILIKE $1) AND ($2='' OR status=$2) AND ($3='' OR contact_name ILIKE $3 OR contact_mobile ILIKE $3) AND ($4='' OR created_at >= $4::date) AND ($5='' OR created_at < ($5::date + INTERVAL '1 day'))`
+	where := `org_id=$8 AND ($1='' OR order_no ILIKE $1 OR contact_name ILIKE $1 OR contact_mobile ILIKE $1)
+ AND ($2='' OR status=$2
+ OR ($2='ready' AND status='PENDING_CONFIRMATION' AND (NOT payment_required OR (paid_amount>=total_amount AND refunded_amount=0))
+ AND NOT EXISTS(SELECT 1 FROM order_support_request sr WHERE sr.org_id=customer_order.org_id AND sr.order_id=customer_order.id AND sr.kind='CANCEL' AND sr.status='PENDING')
+ AND NOT EXISTS(SELECT 1 FROM payment_order p JOIN payment_refund r ON r.payment_id=p.id AND r.org_id=p.org_id WHERE p.org_id=customer_order.org_id AND p.order_id=customer_order.id AND r.status IN ('PROCESSING','ABNORMAL')))
+ OR ($2='unpaid' AND status='PENDING_CONFIRMATION' AND payment_required AND paid_amount<total_amount AND payment_expires_at>now())
+ OR ($2='support' AND EXISTS(SELECT 1 FROM order_support_request sr WHERE sr.org_id=customer_order.org_id AND sr.order_id=customer_order.id AND sr.status='PENDING'))
+ OR ($2='refund-issue' AND (EXISTS(SELECT 1 FROM payment_order p WHERE p.org_id=customer_order.org_id AND p.order_id=customer_order.id AND p.last_error='LATE_PAYMENT_REQUIRES_REFUND')
+ OR EXISTS(SELECT 1 FROM payment_order p JOIN payment_refund r ON r.payment_id=p.id AND r.org_id=p.org_id WHERE p.org_id=customer_order.org_id AND p.order_id=customer_order.id AND (r.status='ABNORMAL' OR (r.status='PROCESSING' AND (r.last_error IS NOT NULL OR r.created_at<=now()-INTERVAL '30 minutes')))))))
+ AND ($3='' OR contact_name ILIKE $3 OR contact_mobile ILIKE $3)
+ AND ($4='' OR created_at >= $4::date) AND ($5='' OR created_at < ($5::date + INTERVAL '1 day'))`
 	out := Page{Items: []Summary{}, Page: page, PageSize: size}
 	if e := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM customer_order WHERE `+strings.ReplaceAll(where, "$8", "$6"), q, status, c, createdFrom, createdTo, org).Scan(&out.Total); e != nil {
 		return out, e
 	}
-	rows, e := s.db.QueryContext(ctx, `SELECT id,order_no,status,COALESCE(cancel_reason,''),contact_name,contact_mobile,total_amount,item_count,created_at,version FROM customer_order WHERE `+where+` ORDER BY created_at DESC LIMIT $6 OFFSET $7`, q, status, c, createdFrom, createdTo, size, (page-1)*size, org)
+	rows, e := s.db.QueryContext(ctx, `SELECT id,order_no,status,COALESCE(cancel_reason,''),contact_name,contact_mobile,total_amount,item_count,created_at,version,payment_required,paid_amount,refunded_amount FROM customer_order WHERE `+where+` ORDER BY created_at DESC LIMIT $6 OFFSET $7`, q, status, c, createdFrom, createdTo, size, (page-1)*size, org)
 	if e != nil {
 		return out, e
 	}
@@ -564,7 +587,7 @@ func (s *Service) List(ctx context.Context, org int64, key, status, contact, cre
 	for rows.Next() {
 		var x Summary
 		var n int64
-		if e = rows.Scan(&n, &x.OrderNo, &x.Status, &x.CancelReason, &x.ContactName, &x.ContactMobile, &x.TotalAmount, &x.ItemCount, &x.CreatedAt, &x.Version); e != nil {
+		if e = rows.Scan(&n, &x.OrderNo, &x.Status, &x.CancelReason, &x.ContactName, &x.ContactMobile, &x.TotalAmount, &x.ItemCount, &x.CreatedAt, &x.Version, &x.PaymentRequired, &x.PaidAmount, &x.RefundedAmount); e != nil {
 			return out, e
 		}
 		x.ID = fmt.Sprint(n)

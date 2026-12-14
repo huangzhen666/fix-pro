@@ -38,6 +38,9 @@ func run() error {
 	if c.Env != "local" || (u.Hostname() != "127.0.0.1" && u.Hostname() != "localhost") || strings.TrimPrefix(u.Path, "/") != "fix_pro" {
 		return fmt.Errorf("only local loopback fix_pro database is allowed")
 	}
+	if (*execute || *retry) && c.MediaDriver != "local" {
+		return fmt.Errorf("local order test data cleanup requires local media storage")
+	}
 	if *manifest == "" {
 		return fmt.Errorf("-manifest is required")
 	}

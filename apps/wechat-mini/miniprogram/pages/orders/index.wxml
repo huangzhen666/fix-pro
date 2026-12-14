@@ -1,10 +1,13 @@
 <block wx:if="{{sessionReady}}"><view class="page">
   <view wx:if="{{!loading && !items.length}}" class="card empty">暂无订单</view>
   <view wx:for="{{items}}" wx:key="id" class="card order" data-id="{{item.id}}" bindtap="openDetail">
-    <view class="row"><text class="title">{{item.orderNo}}</text><text class="status">{{item.statusText}} {{item.paymentChannel === 'MOCK' ? '（模拟支付）' : ''}}</text></view>
-    <view class="muted">{{item.createdAt}}</view>
+    <view class="row"><text class="title">{{item.serviceTitle || "上门服务"}}</text><text class="status">{{item.statusText}} {{item.paymentChannel === 'MOCK' ? '（模拟支付）' : ''}}</text></view>
+    <view class="muted">{{item.createdAtText}}</view>
+    <view wx:if="{{item.countdownText}}" class="payment-countdown">{{item.paymentExpired ? '支付时间已到，正在确认取消订单' : '支付剩余 ' + item.countdownText}}</view>
     <view wx:if="{{item.cancelReason}}" class="cancel-reason">取消说明：{{item.cancelReason}}</view>
-    <view class="row summary"><text>{{item.itemCount}} 项服务 · {{item.workOrderFinished}}/{{item.workOrderTotal}} 个工单完成</text><text class="amount">¥{{item.amountText}}</text></view>
+    <view class="row summary"><text>共 {{item.itemCount}} 项服务</text><text class="amount">¥{{item.amountText}}</text></view>
+    <view wx:if="{{item.canCancel}}" class="order-actions"><button size="mini" class="cancel-order-button" data-id="{{item.id}}" loading="{{cancellingId === item.id}}" disabled="{{!!cancellingId}}" catchtap="cancelOrder">取消订单</button></view>
   </view>
+  <button wx:if="{{hasMore}}" loading="{{loading}}" disabled="{{loading}}" bindtap="loadMore">加载更多订单</button>
 </view>
 </block><view wx:else style="padding:40rpx;text-align:center;color:#888">正在校验登录状态，请保持网络连接</view>

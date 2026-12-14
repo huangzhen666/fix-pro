@@ -25,6 +25,10 @@ func run() int {
 		l.Error("initialization failed", logging.SafeError(e)...)
 		return 1
 	}
+	if (*execute || *retry) && c.MediaDriver != "local" {
+		l.Error("legacy customer test data cleanup requires local media storage")
+		return 1
+	}
 	c.Logging.Service = "fix-pro-init-customer-auth"
 	configured, err := logging.New(c.Logging, nil)
 	if err != nil {

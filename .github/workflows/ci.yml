@@ -23,18 +23,19 @@ jobs:
       postgres:
         image: postgres:18
         env:
-          POSTGRES_DB: fix_pro
+          POSTGRES_DB: fix_pro_test
           POSTGRES_USER: fixpro
           POSTGRES_PASSWORD: fixpro-ci
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U fixpro -d fix_pro"
+          --health-cmd "pg_isready -U fixpro -d fix_pro_test"
           --health-interval 5s
           --health-timeout 3s
           --health-retries 20
     env:
-      DB_DSN: postgres://fixpro:fixpro-ci@localhost:5432/fix_pro?sslmode=disable&timezone=UTC
+      DB_DSN: postgres://fixpro:fixpro-ci@localhost:5432/fix_pro_test?sslmode=disable&timezone=UTC
+      DASHBOARD_TEST_DSN: postgres://fixpro:fixpro-ci@localhost:5432/fix_pro_test?sslmode=disable&timezone=UTC
     defaults:
       run:
         working-directory: apps/server-go
@@ -46,8 +47,8 @@ jobs:
           cache-dependency-path: apps/server-go/go.sum
       - run: gofmt -w . && git diff --exit-code
       - run: go vet ./...
+      - run: go run ./cmd/migrate
       - run: go test ./...
       - run: go test -race ./...
-      - run: go run ./cmd/migrate
       - run: go build ./cmd/server ./cmd/migrate
       - run: docker build -t fixpro-server-go:ci .

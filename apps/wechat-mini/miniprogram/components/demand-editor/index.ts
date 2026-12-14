@@ -2,6 +2,7 @@ import { sessionEpoch } from '../../services/session'
 import { uploadDemand } from '../../services/cart'
 import { download } from '../../services/request'
 import { type DemandDraftItem } from '../../services/demand'
+import { prepareMediaUpload } from '../../services/upload-media'
 
 Component({
   properties: {
@@ -45,14 +46,17 @@ Component({
       const epoch = sessionEpoch()
       this.setData({ uploading: true }); this.triggerEvent('busy', { busy: true })
       try {
-        const chosen = await wx.chooseMedia({ count: 1, mediaType: ['image', 'video'] })
+        const chosen = await wx.chooseMedia({ count: 1, mediaType: ['image', 'video'], sizeType: ['compressed'] })
         if (!this.data.alive || epoch !== sessionEpoch()) return
-        if (chosen.tempFiles.length) {
-          this.setData({ pendingPath: chosen.tempFiles[0].tempFilePath, pendingId: id })
-          await this.uploadFile()
-        }
+        const file = chosen.tempFiles[0]
+        if (!file) return
+        this.setData({ pendingPath: '', pendingId: '', uploadError: '' })
+        const path = await prepareMediaUpload(file.tempFilePath, file.fileType === 'video' ? 'video' : 'image', file.size)
+        if (!this.data.alive || epoch !== sessionEpoch()) return
+        this.setData({ pendingPath: path, pendingId: id })
+        await this.uploadFile()
       } catch (e) {
-        if (!String((e as { errMsg?: string }).errMsg || '').includes('cancel') && this.data.alive) this.setData({ uploadError: e instanceof Error ? e.message : '资料选择失败，请重试' })
+        if (!String((e as { errMsg?: string }).errMsg || '').includes('cancel') && this.data.alive && epoch === sessionEpoch()) this.setData({ uploadError: e instanceof Error ? e.message : '资料选择失败，请重试' })
       } finally { if (this.data.alive) { this.setData({ uploading: false }); this.triggerEvent('busy', { busy: false }) } }
     },
     async uploadFile() {

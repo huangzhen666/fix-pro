@@ -1,3 +1,14 @@
-.result{text-align:center;padding:130rpx 40rpx}.icon{width:120rpx;height:120rpx;line-height:120rpx;margin:0 auto 30rpx;border-radius:50%;background:var(--color-success);color:var(--color-on-primary);font-size:35px}.title{font-size:21px;font-weight:600;margin-bottom:50rpx}.order-no{font-family:monospace;font-size:15px;margin:12rpx}.amount{font-size:25px;color:var(--color-price);font-weight:600;margin:30rpx}.result button{margin-top:60rpx}
-.result{padding:64px 20px}.title{font-size:21px}.amount{color:var(--color-price);font-size:26px}
-.result button{height:44px;line-height:44px;font-size:15px}
+.result-page { min-height: 100vh; box-sizing: border-box; padding: 0 20px calc(116px + env(safe-area-inset-bottom)); background: var(--color-page); }
+.result-content { padding: 80px 0 32px; text-align: center; }
+.result-icon { display: flex; align-items: center; justify-content: center; width: 72px; height: 72px; margin: 0 auto 24px; border-radius: 50%; color: var(--color-text-secondary); background: var(--color-border); font-size: 32px; line-height: 1; }
+.result-icon.success { color: var(--color-primary); background: var(--color-primary-soft); }
+.result-title { font-size: 23px; font-weight: 600; line-height: 1.5; color: var(--color-text); }
+.result-message { margin-top: 12px; font-size: 14px; line-height: 1.7; color: var(--color-text-secondary); word-break: break-word; }
+.result-actions { position: fixed; bottom: 0; left: 0; right: 0; display: flex; gap: 12px; padding: 16px 20px calc(20px + env(safe-area-inset-bottom)); background: var(--color-page); }
+.result-actions button { flex: 1; min-width: 0; min-height: 48px; margin: 0; padding: 12px 8px; border-radius: 24px; font-size: 15px; font-weight: 500; line-height: 24px; }
+.result-actions button::after, .retry-result::after { border: 0; }
+.view-order { background: var(--color-primary); color: var(--color-on-primary); }
+.go-home { background: var(--color-surface); color: var(--color-primary); }
+.result-actions button[disabled] { background: var(--color-primary-disabled); color: var(--color-disabled-text); }
+.retry-result { display: inline-block; min-height: 44px; margin-top: 16px; padding: 10px 16px; border-radius: 0; background: transparent; font-size: 13px; line-height: 24px; color: var(--color-primary); }
+.result-session { padding: 40px 20px; text-align: center; color: var(--color-text-secondary); font-size: 14px; }

@@ -10,6 +10,7 @@ import (
 	"github.com/fixpro/server/internal/cart"
 	"github.com/fixpro/server/internal/catalog"
 	"github.com/fixpro/server/internal/customer"
+	"github.com/fixpro/server/internal/dashboard"
 	"github.com/fixpro/server/internal/fulfillment"
 	"github.com/fixpro/server/internal/media"
 	"github.com/fixpro/server/internal/order"
@@ -39,9 +40,6 @@ func NewWithContext(parent context.Context, c config.Config, db *sql.DB, log *za
 	if c.Logging.Level == "" {
 		c.Logging = logging.Defaults()
 	}
-	if c.MediaDriver != "local" {
-		return nil, fmt.Errorf("media driver %q is configured but its production adapter is not included in this slice", c.MediaDriver)
-	}
 	var mobileCodec *customer.MobileCodec
 	if c.MobileEncryptionKey != "" || c.MobileHashKey != "" {
 		var err error
@@ -55,13 +53,26 @@ func NewWithContext(parent context.Context, c config.Config, db *sql.DB, log *za
 	mux := http.NewServeMux()
 	cat := catalog.NewHandler(catalog.New(db))
 	crt := cart.NewHandler(cart.New(db))
-	ms, e := media.New(db, c.MediaLocalRoot)
+	var ms *media.Service
+	var e error
+	switch c.MediaDriver {
+	case "local":
+		if c.Env == "production" {
+			return nil, fmt.Errorf("production local media driver is forbidden")
+		}
+		ms, e = media.New(db, c.MediaLocalRoot)
+	case "oss":
+		ms, e = media.NewOSS(parent, db, c.MediaOSS)
+	default:
+		return nil, fmt.Errorf("unsupported media driver %q", c.MediaDriver)
+	}
 	if e != nil {
 		return nil, e
 	}
 	med := media.NewHandler(ms)
 	orderService := order.New(db)
 	orderService.SetPaymentTTL(c.Payment.OrderTTL)
+	orderService.SetBookingLimit(c.BookingSlotLimit)
 	ord := order.NewHandler(orderService)
 	paymentService := payment.New(db, c.Payment, c.Env)
 	pay := payment.NewHandler(paymentService)
@@ -173,6 +184,7 @@ func NewWithContext(parent context.Context, c config.Config, db *sql.DB, log *za
 	mux.Handle("POST /api/v1/admin/users/{id}/reset-password", admin(adminAPI.ResetPassword))
 	mux.Handle("GET /api/v1/admin/users/{id}/permissions", admin(adminAPI.EffectivePermissions))
 	mux.Handle("GET /api/v1/admin/audit-logs", admin(adminAPI.AuditLogs))
+	mux.Handle("GET /api/v1/admin/dashboard", admin(dashboard.New(db).ServeHTTP))
 	mux.Handle("POST /api/v1/admin/media/images", admin(med.UploadSKU))
 	mux.Handle("POST /api/v1/admin/media/worker", admin(med.UploadWorker))
 	mux.Handle("GET /api/v1/admin/media/{id}/content", admin(med.Protected))
@@ -183,10 +195,14 @@ func NewWithContext(parent context.Context, c config.Config, db *sql.DB, log *za
 	mux.Handle("POST /api/v1/admin/catalog/categories/{id}/status", admin(cat.CategoryStatus))
 	mux.Handle("GET /api/v1/admin/catalog/skus", admin(cat.AdminList))
 	mux.Handle("GET /api/v1/admin/catalog/skus/{id}", admin(cat.AdminDetail))
+	mux.Handle("GET /api/v1/admin/catalog/skus/{id}/dispatch-settings", admin(cat.DispatchSettings))
+	mux.Handle("PUT /api/v1/admin/catalog/skus/{id}/dispatch-settings", admin(cat.DispatchSettings))
 	mux.Handle("POST /api/v1/admin/catalog/skus", admin(cat.Create))
 	mux.Handle("PUT /api/v1/admin/catalog/skus/{id}", admin(cat.Update))
 	mux.Handle("POST /api/v1/admin/catalog/skus/{id}/publish", admin(cat.Publish))
 	mux.Handle("POST /api/v1/admin/catalog/skus/{id}/off-shelf", admin(cat.OffShelf))
+	mux.Handle("GET /api/v1/admin/orders/{id}/support", admin(ful.OrderSupport))
+	mux.Handle("POST /api/v1/admin/orders/{id}/support", admin(ful.OrderSupport))
 	mux.Handle("GET /api/v1/admin/orders/{id}/payment", admin(pay.Overview))
 	mux.Handle("POST /api/v1/admin/orders/{id}/refunds", admin(pay.Refund))
 	mux.Handle("GET /api/v1/admin/orders", admin(ord.List))
@@ -213,6 +229,7 @@ func NewWithContext(parent context.Context, c config.Config, db *sql.DB, log *za
 	mux.Handle("GET /api/v1/admin/workers/candidates", admin(work.Candidates))
 	mux.Handle("GET /api/v1/admin/work-orders", admin(ful.WorkOrders))
 	mux.Handle("GET /api/v1/admin/work-orders/{id}", admin(ful.AdminWorkOrderDetail))
+	mux.Handle("POST /api/v1/admin/work-orders/{id}/followup", admin(ful.ScheduleFollowup))
 	mux.Handle("POST /api/v1/admin/work-orders/{id}/assign", admin(ful.Assign))
 	mux.Handle("POST /api/v1/admin/work-orders/{id}/reassign", admin(ful.Reassign))
 	mux.Handle("POST /api/v1/admin/work-orders/{id}/recall", admin(ful.Recall))
@@ -249,6 +266,9 @@ func NewWithContext(parent context.Context, c config.Config, db *sql.DB, log *za
 	mux.Handle("POST /api/v1/worker/work-orders/{id}/return", worker(ful.WorkerReturn))
 	mux.Handle("POST /api/v1/worker/work-orders/{id}/media/images", worker(ful.UploadEvidence))
 	mux.Handle("POST /api/v1/worker/work-orders/{id}/evidence", worker(ful.BindEvidence))
+	mux.Handle("PUT /api/v1/worker/work-orders/{id}/evidence/{evidenceId}", worker(ful.ReplaceEvidence))
+	mux.Handle("DELETE /api/v1/worker/work-orders/{id}/evidence/{evidenceId}", worker(ful.DeleteEvidence))
+	mux.Handle("GET /api/v1/worker/work-orders/overview", worker(ful.WorkerOverview))
 	mux.Handle("POST /api/v1/worker/work-orders/{id}/submit-completion", worker(ful.SubmitCompletion))
 	mux.Handle("GET /api/v1/admin/customers/overview", admin(customerAPI.Overview))
 	mux.Handle("GET /api/v1/admin/customers", admin(customerAPI.Customers))
@@ -258,6 +278,13 @@ func NewWithContext(parent context.Context, c config.Config, db *sql.DB, log *za
 	mux.HandleFunc("POST /api/v1/mini/auth/phone/login", customerAPI.Login)
 	customer := func(h http.HandlerFunc) http.Handler {
 		return auth.Customer(customerService, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasPrefix(r.URL.Path, "/api/v1/mini/orders") {
+				p, _ := auth.From(r.Context())
+				if err := paymentService.ExpireDue(r.Context(), p); err != nil {
+					httpx.Failure(w, r, err)
+					return
+				}
+			}
 			rw := &customerResponse{ResponseWriter: w, status: 200}
 			h(rw, r)
 			path := r.URL.Path
@@ -271,6 +298,7 @@ func NewWithContext(parent context.Context, c config.Config, db *sql.DB, log *za
 	mux.Handle("GET /api/v1/mini/auth/me", customer(customerAPI.Me))
 	mux.Handle("GET /api/v1/mini/profile", customer(customerAPI.Profile))
 	mux.Handle("PUT /api/v1/mini/profile", customer(customerAPI.Update))
+	mux.Handle("GET /api/v1/mini/checkout/availability", customer(ord.Availability))
 	mux.Handle("GET /api/v1/mini/checkout/contact", customer(customerAPI.Contact))
 	mux.Handle("POST /api/v1/mini/media/avatar", customer(med.UploadAvatar))
 	mux.Handle("POST /api/v1/mini/media/demand", customer(med.UploadDemand))
@@ -282,6 +310,9 @@ func NewWithContext(parent context.Context, c config.Config, db *sql.DB, log *za
 	mux.Handle("POST /api/v1/mini/cart/items/{id}/confirm", customer(crt.Confirm))
 	mux.Handle("PUT /api/v1/mini/cart/items/{id}/demand", customer(crt.Demand))
 	mux.Handle("DELETE /api/v1/mini/cart/items/{id}", customer(crt.Delete))
+	mux.Handle("GET /api/v1/mini/orders/counts", customer(pay.Counts))
+	mux.Handle("POST /api/v1/mini/orders/{id}/support", customer(ful.OrderSupport))
+	mux.Handle("POST /api/v1/mini/orders/{id}/cancel", customer(pay.Cancel))
 	mux.Handle("GET /api/v1/mini/orders/{id}/payment", customer(pay.Overview))
 	mux.Handle("POST /api/v1/mini/orders/{id}/payment", customer(pay.Prepare))
 	if c.Env == "local" && c.Payment.MockEnabled {
@@ -309,6 +340,8 @@ func NewWithContext(parent context.Context, c config.Config, db *sql.DB, log *za
 func adminPermission(r *http.Request) string {
 	path := r.URL.Path
 	switch {
+	case path == "/api/v1/admin/dashboard":
+		return "dashboard.view"
 	case strings.HasPrefix(path, "/api/v1/admin/customers"):
 		return "customer.view"
 	case strings.HasPrefix(path, "/api/v1/admin/auth/"):
@@ -360,6 +393,9 @@ func adminPermission(r *http.Request) string {
 		}
 		return "catalog.sku.update"
 	case strings.HasPrefix(path, "/api/v1/admin/orders"):
+		if r.Method == http.MethodPost && strings.HasSuffix(path, "/support") {
+			return "fulfillment.customer_service"
+		}
 		if strings.HasSuffix(path, "/refunds") {
 			return "payment.refund"
 		}
@@ -369,13 +405,16 @@ func adminPermission(r *http.Request) string {
 		return "order.view"
 	case strings.HasPrefix(path, "/api/v1/admin/work-orders"):
 		switch {
-		case strings.HasSuffix(path, "/assign"), strings.HasSuffix(path, "/reassign"), strings.HasSuffix(path, "/recall"):
+		case strings.HasSuffix(path, "/followup"), strings.HasSuffix(path, "/assign"), strings.HasSuffix(path, "/reassign"), strings.HasSuffix(path, "/recall"):
 			return "fulfillment.dispatch"
 		case strings.HasSuffix(path, "/reschedule"):
 			return "fulfillment.reschedule"
 		case strings.HasSuffix(path, "/completion-review"):
 			return "fulfillment.qa_review"
 		case strings.HasSuffix(path, "/internal-review"):
+			if r.URL.Query().Get("level") == "QA" {
+				return "fulfillment.qa_review"
+			}
 			return "fulfillment.director_review"
 		case strings.HasSuffix(path, "/customer-service-confirmation"):
 			return "fulfillment.customer_service"

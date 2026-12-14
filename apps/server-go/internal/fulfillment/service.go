@@ -61,8 +61,9 @@ func (s *Service) syncCustomerOrderStatus(ctx context.Context, tx *sql.Tx, orgID
 }
 
 type ConfirmRequest struct {
-	Version  int    `json:"version"`
-	Priority string `json:"priority"`
+	CombineItems bool   `json:"combineItems,omitempty"`
+	Version      int    `json:"version"`
+	Priority     string `json:"priority"`
 }
 
 type OrderRejectRequest struct {
@@ -98,6 +99,14 @@ type Worker struct {
 }
 
 type WorkOrderSummary struct {
+	DemandVersion            int        `json:"demandVersion,omitempty"`
+	CancellationPending      bool       `json:"cancellationPending,omitempty"`
+	InternalReviewStatus     string     `json:"internalReviewStatus"`
+	UpdatedAt                time.Time  `json:"updatedAt"`
+	ReviewNote               string     `json:"reviewNote,omitempty"`
+	ServiceTitle             string     `json:"serviceTitle"`
+	ServiceAddress           string     `json:"serviceAddress"`
+	CustomerName             string     `json:"customerName"`
 	ID                       string     `json:"id"`
 	WorkOrderNo              string     `json:"workOrderNo"`
 	OrderID                  string     `json:"orderId"`
@@ -122,6 +131,7 @@ type WorkOrderPage struct {
 }
 
 type AdminEvidence struct {
+	VisitRound      int       `json:"visitRound"`
 	ID              string    `json:"id"`
 	MediaID         string    `json:"mediaId"`
 	Stage           string    `json:"stage"`
@@ -146,6 +156,8 @@ type AdminInternalReview struct {
 }
 
 type AdminWorkOrderDetail struct {
+	VisitRound               int                   `json:"visitRound"`
+	Visits                   []VisitHistory        `json:"visits"`
 	ID                       string                `json:"id"`
 	OrderID                  string                `json:"orderId"`
 	WorkOrderNo              string                `json:"workOrderNo"`
@@ -194,20 +206,28 @@ func (s *Service) AdminWorkOrderDetail(ctx context.Context, p auth.Principal, id
 	} else if err != nil {
 		return out, err
 	}
+	if err := s.db.QueryRowContext(ctx, `SELECT visit_round FROM work_order WHERE org_id=$1 AND id=$2`, p.OrgID, id).Scan(&out.VisitRound); err != nil {
+		return out, err
+	}
+	var historyErr error
+	out.Visits, historyErr = s.visitHistory(ctx, p.OrgID, id)
+	if historyErr != nil {
+		return out, historyErr
+	}
 	out.ID = fmt.Sprint(wid)
 	out.OrderID = fmt.Sprint(orderID)
 	if aid.Valid {
 		out.AssigneeID = fmt.Sprint(aid.Int64)
 	}
 	out.Evidence = []AdminEvidence{}
-	rows, err := s.db.QueryContext(ctx, `SELECT e.id,e.media_id,e.stage,COALESCE(e.work_order_item_id,0),COALESCE(e.unit_no,0),COALESCE(oi.sku_name_snapshot,''),e.customer_visible,m.media_type,m.content_type,e.created_at FROM work_order_evidence e JOIN media_asset m ON m.org_id=e.org_id AND m.id=e.media_id LEFT JOIN work_order_item wi ON wi.org_id=e.org_id AND wi.id=e.work_order_item_id LEFT JOIN order_item oi ON oi.org_id=wi.org_id AND oi.id=wi.order_item_id WHERE e.org_id=$1 AND e.work_order_id=$2 ORDER BY e.work_order_item_id NULLS LAST,e.unit_no,e.stage,e.created_at,e.id`, p.OrgID, id)
+	rows, err := s.db.QueryContext(ctx, `SELECT e.id,e.media_id,e.stage,COALESCE(e.work_order_item_id,0),COALESCE(e.unit_no,0),COALESCE(oi.sku_name_snapshot,''),e.customer_visible,m.media_type,m.content_type,e.created_at,e.visit_round FROM work_order_evidence e JOIN media_asset m ON m.org_id=e.org_id AND m.id=e.media_id LEFT JOIN work_order_item wi ON wi.org_id=e.org_id AND wi.id=e.work_order_item_id LEFT JOIN order_item oi ON oi.org_id=wi.org_id AND oi.id=wi.order_item_id WHERE e.org_id=$1 AND e.work_order_id=$2 ORDER BY e.work_order_item_id NULLS LAST,e.unit_no,e.stage,e.created_at,e.id`, p.OrgID, id)
 	if err != nil {
 		return out, err
 	}
 	for rows.Next() {
 		var eid, mid, itemID int64
 		var item AdminEvidence
-		if err = rows.Scan(&eid, &mid, &item.Stage, &itemID, &item.UnitNo, &item.ItemName, &item.CustomerVisible, &item.MediaType, &item.ContentType, &item.CreatedAt); err != nil {
+		if err = rows.Scan(&eid, &mid, &item.Stage, &itemID, &item.UnitNo, &item.ItemName, &item.CustomerVisible, &item.MediaType, &item.ContentType, &item.CreatedAt, &item.VisitRound); err != nil {
 			return out, err
 		}
 		item.ID, item.MediaID = fmt.Sprint(eid), fmt.Sprint(mid)
@@ -242,6 +262,11 @@ func (s *Service) AdminWorkOrderDetail(ctx context.Context, p auth.Principal, id
 }
 
 type WorkerWorkOrderDetail struct {
+	DemandVersion        int                `json:"demandVersion,omitempty"`
+	CancellationPending  bool               `json:"cancellationPending,omitempty"`
+	VisitRound           int                `json:"visitRound"`
+	Visits               []VisitHistory     `json:"visits"`
+	ReviewNote           string             `json:"reviewNote,omitempty"`
 	ID                   string             `json:"id"`
 	WorkOrderNo          string             `json:"workOrderNo"`
 	OrderNo              string             `json:"orderNo"`
@@ -272,10 +297,11 @@ type WorkerOrderItem struct {
 }
 
 type WorkerEvidence struct {
-	ID      string `json:"id"`
-	MediaID string `json:"mediaId"`
-	Stage   string `json:"stage"`
-	URL     string `json:"url"`
+	MediaType string `json:"mediaType"`
+	ID        string `json:"id"`
+	MediaID   string `json:"mediaId"`
+	Stage     string `json:"stage"`
+	URL       string `json:"url"`
 }
 
 type WorkerEvidencePair struct {
@@ -296,15 +322,28 @@ func (s *Service) WorkerWorkOrder(ctx context.Context, p auth.Principal, id int6
 	}
 	var out WorkerWorkOrderDetail
 	var wid int64
-	if err := s.db.QueryRowContext(ctx, `SELECT w.id,w.work_order_no,o.order_no,w.status,COALESCE(e.display_name,''),w.appointment_at,COALESCE(w.appointment_slot,''),o.contact_name,o.contact_mobile,o.service_address,COALESCE(w.completion_summary,''),w.version FROM work_order w JOIN customer_order o ON o.org_id=w.org_id AND o.id=w.order_id LEFT JOIN employee_account e ON e.org_id=w.org_id AND e.id=w.assignee_id WHERE w.org_id=$1 AND w.id=$2 AND w.assignee_id=$3`, p.OrgID, id, p.SubjectID).Scan(&wid, &out.WorkOrderNo, &out.OrderNo, &out.Status, &out.AssigneeName, &out.AppointmentAt, &out.AppointmentSlot, &out.CustomerName, &out.CustomerMobile, &out.ServiceAddress, &out.CompletionSummary, &out.Version); err == sql.ErrNoRows {
+	if err := s.db.QueryRowContext(ctx, `SELECT w.id,w.work_order_no,o.order_no,w.status,COALESCE(e.display_name,''),w.appointment_at,COALESCE(w.appointment_slot,''),o.contact_name,o.contact_mobile,o.service_address,COALESCE(w.completion_summary,''),w.version,o.demand_version,EXISTS(SELECT 1 FROM order_support_request sr WHERE sr.org_id=o.org_id AND sr.order_id=o.id AND sr.kind='CANCEL' AND sr.status='PENDING') FROM work_order w JOIN customer_order o ON o.org_id=w.org_id AND o.id=w.order_id LEFT JOIN employee_account e ON e.org_id=w.org_id AND e.id=w.assignee_id WHERE w.org_id=$1 AND w.id=$2 AND w.assignee_id=$3`, p.OrgID, id, p.SubjectID).Scan(&wid, &out.WorkOrderNo, &out.OrderNo, &out.Status, &out.AssigneeName, &out.AppointmentAt, &out.AppointmentSlot, &out.CustomerName, &out.CustomerMobile, &out.ServiceAddress, &out.CompletionSummary, &out.Version, &out.DemandVersion, &out.CancellationPending); err == sql.ErrNoRows {
 		return out, httpx.E("WORK_ORDER_NOT_ASSIGNED_TO_YOU", "工单不属于当前师傅", 403)
 	} else if err != nil {
 		return out, err
 	}
+	if err := s.db.QueryRowContext(ctx, `SELECT visit_round FROM work_order WHERE org_id=$1 AND id=$2`, p.OrgID, id).Scan(&out.VisitRound); err != nil {
+		return out, err
+	}
+	var historyErr error
+	out.Visits, historyErr = s.visitHistory(ctx, p.OrgID, id)
+	if historyErr != nil {
+		return out, historyErr
+	}
+	{
+		if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(NULLIF((SELECT review_note FROM work_order WHERE org_id=$1 AND id=$2),''),(SELECT note FROM (SELECT note,created_at,id FROM internal_review WHERE org_id=$1 AND work_order_id=$2 AND decision='REJECT' UNION ALL SELECT reason AS note,created_at,id FROM work_order_status_history WHERE org_id=$1 AND work_order_id=$2 AND event_code='CUSTOMER_REJECTED') feedback ORDER BY created_at DESC,id DESC LIMIT 1),(SELECT review_note FROM work_order WHERE org_id=$1 AND id=$2),'')`, p.OrgID, id).Scan(&out.ReviewNote); err != nil {
+			return out, err
+		}
+	}
 	out.AppointmentSlotLabel = appointmentSlotText(out.AppointmentSlot)
 	out.ID = fmt.Sprint(wid)
 	out.Items = []WorkerOrderItem{}
-	itemRows, err := s.db.QueryContext(ctx, `SELECT wi.id,oi.id,oi.sku_name_snapshot,oi.unit_snapshot,oi.quantity,COALESCE(oi.demand_description,''),oi.service_description_snapshot,service_notice_snapshot,GREATEST(1,COALESCE((SELECT MAX(e.unit_no) FROM work_order_evidence e WHERE e.org_id=wi.org_id AND e.work_order_item_id=wi.id AND e.work_order_id=wi.work_order_id),1)) FROM work_order_item wi JOIN order_item oi ON oi.org_id=wi.org_id AND oi.id=wi.order_item_id WHERE wi.org_id=$1 AND wi.work_order_id=$2 ORDER BY oi.id`, p.OrgID, id)
+	itemRows, err := s.db.QueryContext(ctx, `SELECT wi.id,oi.id,oi.sku_name_snapshot,oi.unit_snapshot,oi.quantity,COALESCE(oi.demand_description,''),oi.service_description_snapshot,service_notice_snapshot,GREATEST(1,COALESCE((SELECT MAX(e.unit_no) FROM work_order_evidence e WHERE e.org_id=wi.org_id AND e.work_order_item_id=wi.id AND e.work_order_id=wi.work_order_id AND e.visit_round=(SELECT visit_round FROM work_order WHERE id=wi.work_order_id AND org_id=wi.org_id)),1)) FROM work_order_item wi JOIN order_item oi ON oi.org_id=wi.org_id AND oi.id=wi.order_item_id WHERE wi.org_id=$1 AND wi.work_order_id=$2 ORDER BY oi.id`, p.OrgID, id)
 	if err != nil {
 		return out, err
 	}
@@ -358,22 +397,22 @@ func (s *Service) WorkerWorkOrder(ctx context.Context, p auth.Principal, id int6
 			return out, err
 		}
 		mediaRows.Close()
-		evidenceRows, evidenceErr := s.db.QueryContext(ctx, `SELECT id,media_id,stage,unit_no FROM work_order_evidence WHERE org_id=$1 AND work_order_id=$2 AND work_order_item_id=$3 AND unit_no IS NOT NULL ORDER BY unit_no,stage,created_at,id`, p.OrgID, id, itemData.workOrderItemID)
+		evidenceRows, evidenceErr := s.db.QueryContext(ctx, `SELECT e.id,e.media_id,e.stage,e.unit_no,m.media_type FROM work_order_evidence e JOIN media_asset m ON m.org_id=e.org_id AND m.id=e.media_id WHERE e.org_id=$1 AND e.work_order_id=$2 AND e.work_order_item_id=$3 AND e.visit_round=(SELECT visit_round FROM work_order WHERE id=e.work_order_id AND org_id=e.org_id) AND e.unit_no IS NOT NULL ORDER BY e.unit_no,e.stage,e.created_at,e.id`, p.OrgID, id, itemData.workOrderItemID)
 		if evidenceErr != nil {
 			return out, evidenceErr
 		}
 		for evidenceRows.Next() {
 			var evidenceID, mediaID int64
-			var stage string
+			var stage, mediaType string
 			var unitNo int
-			if err = evidenceRows.Scan(&evidenceID, &mediaID, &stage, &unitNo); err != nil {
+			if err = evidenceRows.Scan(&evidenceID, &mediaID, &stage, &unitNo, &mediaType); err != nil {
 				evidenceRows.Close()
 				return out, err
 			}
 			if unitNo < 1 || unitNo > len(item.EvidencePairs) {
 				continue
 			}
-			evidence := &WorkerEvidence{ID: fmt.Sprint(evidenceID), MediaID: fmt.Sprint(mediaID), Stage: stage, URL: "/api/v1/worker/media/" + fmt.Sprint(mediaID) + "/content"}
+			evidence := &WorkerEvidence{MediaType: mediaType, ID: fmt.Sprint(evidenceID), MediaID: fmt.Sprint(mediaID), Stage: stage, URL: "/api/v1/worker/media/" + fmt.Sprint(mediaID) + "/content"}
 			if stage == "BEFORE" {
 				item.EvidencePairs[unitNo-1].Before = evidence
 			} else if stage == "AFTER" {
@@ -388,7 +427,7 @@ func (s *Service) WorkerWorkOrder(ctx context.Context, p auth.Principal, id int6
 		out.Items = append(out.Items, item)
 	}
 	out.Evidence = []CustomerEvidence{}
-	rows, err := s.db.QueryContext(ctx, `SELECT e.id,e.media_id,e.stage,e.created_at FROM work_order_evidence e WHERE e.org_id=$1 AND e.work_order_id=$2 ORDER BY e.created_at`, p.OrgID, id)
+	rows, err := s.db.QueryContext(ctx, `SELECT e.id,e.media_id,e.stage,e.created_at,m.media_type,e.visit_round FROM work_order_evidence e JOIN media_asset m ON m.org_id=e.org_id AND m.id=e.media_id WHERE e.org_id=$1 AND e.work_order_id=$2 ORDER BY e.created_at`, p.OrgID, id)
 	if err != nil {
 		return out, err
 	}
@@ -396,7 +435,7 @@ func (s *Service) WorkerWorkOrder(ctx context.Context, p auth.Principal, id int6
 	for rows.Next() {
 		var eid, mid int64
 		var ev CustomerEvidence
-		if err = rows.Scan(&eid, &mid, &ev.Stage, &ev.CreatedAt); err != nil {
+		if err = rows.Scan(&eid, &mid, &ev.Stage, &ev.CreatedAt, &ev.MediaType, &ev.VisitRound); err != nil {
 			return out, err
 		}
 		ev.ID = fmt.Sprint(eid)
@@ -422,6 +461,7 @@ type ReassignRequest struct {
 	Version         int       `json:"version"`
 }
 type RescheduleRequest struct {
+	Reason          string    `json:"reason,omitempty"`
 	AppointmentAt   time.Time `json:"appointmentAt"`
 	AppointmentSlot string    `json:"appointmentSlot"`
 	Version         int       `json:"version"`
@@ -435,7 +475,7 @@ func (s *Service) Workers(ctx context.Context, orgID int64, status string) ([]Wo
 	if status == "" {
 		status = "ACTIVE"
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT e.id,e.username,e.display_name,COALESCE(e.mobile,''),e.status,COUNT(w.id) FROM employee_account e LEFT JOIN work_order w ON w.org_id=e.org_id AND w.assignee_id=e.id AND w.status NOT IN ('FINISHED','CANCELLED') WHERE e.org_id=$1 AND e.role='WORKER' AND e.status=$2 GROUP BY e.id,e.username,e.display_name,e.mobile,e.status ORDER BY e.id`, orgID, status)
+	rows, err := s.db.QueryContext(ctx, `SELECT e.id,e.username,e.display_name,COALESCE(e.mobile,''),e.status,COUNT(w.id) FROM employee_account e LEFT JOIN work_order w ON w.org_id=e.org_id AND w.assignee_id=e.id AND w.status NOT IN ('FINISHED','FINISHED_WITH_REVIEW_EXCEPTION','CANCELLED') WHERE e.org_id=$1 AND e.role='WORKER' AND e.status=$2 GROUP BY e.id,e.username,e.display_name,e.mobile,e.status ORDER BY e.id`, orgID, status)
 	if err != nil {
 		return nil, err
 	}
@@ -518,7 +558,11 @@ func (s *Service) WorkOrders(ctx context.Context, orgID int64, status string, wo
 		size = 100
 	}
 	q := "%" + strings.TrimSpace(keyword) + "%"
-	where := `w.org_id=$1 AND ($2='' OR w.status=$2) AND ($3=0 OR w.assignee_id=$3) AND ($4='' OR COALESCE(w.completion_outcome,'')=$4) AND (w.work_order_no ILIKE $5 OR o.order_no ILIKE $5)`
+	where := `w.org_id=$1 AND ($2='' OR w.status=$2 OR ($2='accept-soon' AND w.status='PENDING_ACCEPT' AND w.appointment_at IS NOT NULL
+ AND ((w.appointment_at AT TIME ZONE 'Asia/Shanghai')::date + NULLIF(w.appointment_slot,'')::time) AT TIME ZONE 'Asia/Shanghai' <= now() + INTERVAL '30 minutes')
+ OR ($2='expired-visit' AND w.status='PENDING_DISPATCH' AND w.appointment_at IS NOT NULL
+ AND ((w.appointment_at AT TIME ZONE 'Asia/Shanghai')::date + NULLIF(w.appointment_slot,'')::time + INTERVAL '2 hours') AT TIME ZONE 'Asia/Shanghai' <= now())
+ OR ($2='arrival' AND w.status IN ('PENDING_ARRIVAL','ARRIVED')) OR ($2='review' AND w.status IN ('WAITING_COMPLETION_REVIEW','WAITING_QA_AUDIT','WAITING_DIRECTOR_AUDIT','WAITING_CUSTOMER_SERVICE_CONFIRMATION','WAITING_ACCEPTANCE')) OR ($2='followup' AND w.status IN ('REWORK_REQUIRED','SECOND_VISIT_PENDING')) OR ($2='finished' AND w.status IN ('FINISHED','FINISHED_WITH_REVIEW_EXCEPTION','CANCELLED')) OR ($2='active' AND w.status IN ('PENDING_ACCEPT','PENDING_ARRIVAL','ARRIVED','IN_SERVICE','REWORK_REQUIRED','SECOND_VISIT_PENDING'))) AND ($3=0 OR w.assignee_id=$3) AND ($4='' OR COALESCE(w.completion_outcome,'')=$4) AND (w.work_order_no ILIKE $5 OR o.order_no ILIKE $5 OR o.service_address ILIKE $5 OR o.contact_name ILIKE $5 OR EXISTS(SELECT 1 FROM work_order_item wi JOIN order_item oi ON oi.org_id=wi.org_id AND oi.id=wi.order_item_id WHERE wi.org_id=w.org_id AND wi.work_order_id=w.id AND oi.sku_name_snapshot ILIKE $5))`
 	var out WorkOrderPage
 	out.Page = page
 	out.PageSize = size
@@ -526,7 +570,7 @@ func (s *Service) WorkOrders(ctx context.Context, orgID int64, status string, wo
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM work_order w JOIN customer_order o ON o.org_id=w.org_id AND o.id=w.order_id WHERE `+where, orgID, status, workerID, outcome, q).Scan(&out.Total); err != nil {
 		return out, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT w.id,w.work_order_no,w.order_id,o.order_no,w.status,COALESCE(w.customer_acceptance_status,''),w.priority,w.assignee_id,COALESCE(e.display_name,''),COALESCE(w.appointment_at,o.appointment_at),CASE WHEN w.appointment_at IS NULL THEN COALESCE(o.appointment_slot,'') ELSE COALESCE(w.appointment_slot,'') END,w.version,COALESCE(w.completion_outcome,'') FROM work_order w JOIN customer_order o ON o.org_id=w.org_id AND o.id=w.order_id LEFT JOIN employee_account e ON e.org_id=w.org_id AND e.id=w.assignee_id WHERE `+where+` ORDER BY w.created_at DESC LIMIT $6 OFFSET $7`, orgID, status, workerID, outcome, q, size, (page-1)*size)
+	rows, err := s.db.QueryContext(ctx, `SELECT w.id,w.work_order_no,w.order_id,o.order_no,w.status,COALESCE(w.customer_acceptance_status,''),w.priority,w.assignee_id,COALESCE(e.display_name,''),COALESCE(w.appointment_at,o.appointment_at),CASE WHEN w.appointment_at IS NULL THEN COALESCE(o.appointment_slot,'') ELSE COALESCE(w.appointment_slot,'') END,w.version,COALESCE(w.completion_outcome,''),o.service_address,o.contact_name,COALESCE((SELECT string_agg(oi.sku_name_snapshot,'、' ORDER BY wi.id) FROM work_order_item wi JOIN order_item oi ON oi.org_id=wi.org_id AND oi.id=wi.order_item_id WHERE wi.org_id=w.org_id AND wi.work_order_id=w.id),'上门服务'),w.updated_at,COALESCE(w.review_note,''),COALESCE(w.internal_review_status,''),o.demand_version,EXISTS(SELECT 1 FROM order_support_request sr WHERE sr.org_id=o.org_id AND sr.order_id=o.id AND sr.kind='CANCEL' AND sr.status='PENDING') FROM work_order w JOIN customer_order o ON o.org_id=w.org_id AND o.id=w.order_id LEFT JOIN employee_account e ON e.org_id=w.org_id AND e.id=w.assignee_id WHERE `+where+` ORDER BY CASE WHEN $3>0 THEN CASE WHEN w.status IN ('REWORK_REQUIRED','SECOND_VISIT_PENDING') THEN 0 WHEN w.status='PENDING_ACCEPT' THEN 1 WHEN w.status IN ('PENDING_ARRIVAL','ARRIVED') THEN 2 WHEN w.status='IN_SERVICE' THEN 3 WHEN w.status IN ('FINISHED','FINISHED_WITH_REVIEW_EXCEPTION','CANCELLED') THEN 5 ELSE 4 END END,CASE WHEN $3>0 THEN COALESCE(w.appointment_at,o.appointment_at) END ASC NULLS LAST,w.created_at DESC,w.id DESC LIMIT $6 OFFSET $7`, orgID, status, workerID, outcome, q, size, (page-1)*size)
 	if err != nil {
 		return out, err
 	}
@@ -535,7 +579,7 @@ func (s *Service) WorkOrders(ctx context.Context, orgID int64, status string, wo
 		var id, oid int64
 		var x WorkOrderSummary
 		var aid sql.NullInt64
-		if err = rows.Scan(&id, &x.WorkOrderNo, &oid, &x.OrderNo, &x.Status, &x.CustomerAcceptanceStatus, &x.Priority, &aid, &x.AssigneeName, &x.AppointmentAt, &x.AppointmentSlot, &x.Version, &x.CompletionOutcome); err != nil {
+		if err = rows.Scan(&id, &x.WorkOrderNo, &oid, &x.OrderNo, &x.Status, &x.CustomerAcceptanceStatus, &x.Priority, &aid, &x.AssigneeName, &x.AppointmentAt, &x.AppointmentSlot, &x.Version, &x.CompletionOutcome, &x.ServiceAddress, &x.CustomerName, &x.ServiceTitle, &x.UpdatedAt, &x.ReviewNote, &x.InternalReviewStatus, &x.DemandVersion, &x.CancellationPending); err != nil {
 			return out, err
 		}
 		x.ID = fmt.Sprint(id)
@@ -572,7 +616,7 @@ func (s *Service) assign(ctx context.Context, p auth.Principal, id, workerID int
 		return httpx.E("FORBIDDEN", "无权派单", 403)
 	}
 	if !validAppointmentSlot(slot) {
-		return httpx.E("APPOINTMENT_SLOT_INVALID", "预约时间段必须为08:00至22:00每两小时一个时段", 400)
+		return httpx.E("APPOINTMENT_SLOT_INVALID", "请选择有效的上门时间", 400)
 	}
 	if acceptanceExpired(appointment, slot, time.Now()) {
 		return httpx.E("APPOINTMENT_EXPIRED", "预约时间段已结束，请先重新预约后再派单", 409)
@@ -606,7 +650,7 @@ func (s *Service) assign(ctx context.Context, p auth.Principal, id, workerID int
 		return httpx.E("WORK_ORDER_STATUS_CONFLICT", "当前状态不能派单", 409)
 	}
 	var workerStatus string
-	if err = tx.QueryRowContext(ctx, `SELECT status FROM employee_account WHERE org_id=$1 AND id=$2 AND role='WORKER'`, p.OrgID, workerID).Scan(&workerStatus); err == sql.ErrNoRows {
+	if err = tx.QueryRowContext(ctx, `SELECT status FROM employee_account WHERE org_id=$1 AND id=$2 AND role='WORKER' FOR UPDATE`, p.OrgID, workerID).Scan(&workerStatus); err == sql.ErrNoRows {
 		return httpx.E("WORKER_NOT_FOUND", "师傅不存在", 404)
 	}
 	if err != nil {
@@ -615,21 +659,24 @@ func (s *Service) assign(ctx context.Context, p auth.Principal, id, workerID int
 	if workerStatus != "ACTIVE" {
 		return httpx.E("WORKER_DISABLED", "师傅已禁用", 409)
 	}
-	var requiredSkills, matchedSkills int
-	if err = tx.QueryRowContext(ctx, `SELECT COUNT(DISTINCT req.skill_id), COUNT(DISTINCT CASE WHEN wa.skill_id=req.skill_id THEN req.skill_id END)
+	var requiredSkills, matchedSkills, itemCount, missingMandatory int
+	if err = tx.QueryRowContext(ctx, `SELECT COUNT(DISTINCT req.skill_id), COUNT(DISTINCT CASE WHEN wa.skill_id=req.skill_id THEN req.skill_id END), COUNT(DISTINCT wi.id), COUNT(DISTINCT CASE WHEN req.mandatory AND wa.skill_id IS NULL THEN req.skill_id END)
         FROM work_order_item wi
         JOIN order_item oi ON oi.org_id=wi.org_id AND oi.id=wi.order_item_id
         LEFT JOIN service_sku_skill_requirement req ON req.org_id=oi.org_id AND req.sku_id=oi.sku_id
         LEFT JOIN worker_skill_assignment wa ON wa.org_id=wi.org_id AND wa.worker_id=$3 AND wa.skill_id=req.skill_id
-        WHERE wi.org_id=$1 AND wi.work_order_id=$2`, p.OrgID, id, workerID).Scan(&requiredSkills, &matchedSkills); err != nil {
+        WHERE wi.org_id=$1 AND wi.work_order_id=$2`, p.OrgID, id, workerID).Scan(&requiredSkills, &matchedSkills, &itemCount, &missingMandatory); err != nil {
 		return err
 	}
-	if requiredSkills > 0 && matchedSkills == 0 {
+	if missingMandatory > 0 {
 		return httpx.E("WORKER_SKILL_INVALID", "师傅不具备当前 SKU 所需技能", 409)
+	}
+	if itemCount > 1 && requiredSkills != matchedSkills {
+		return httpx.E("WORKER_SKILL_INVALID", "合并工单需要师傅具备所有项目所需技能", 409)
 	}
 	newStatus := WorkOrderPendingAccept
 	var occupied int
-	if err = tx.QueryRowContext(ctx, `SELECT 1 FROM work_order WHERE org_id=$1 AND assignee_id=$2 AND appointment_at::date=$3::date AND appointment_slot=$4 AND status NOT IN ('FINISHED','CANCELLED') AND id<>$5 FOR UPDATE`, p.OrgID, workerID, appointment, slot, id).Scan(&occupied); err == nil {
+	if err = tx.QueryRowContext(ctx, `SELECT 1 FROM work_order WHERE org_id=$1 AND assignee_id=$2 AND (appointment_at AT TIME ZONE 'Asia/Shanghai')::date=($3::timestamptz AT TIME ZONE 'Asia/Shanghai')::date AND appointment_slot=$4 AND status NOT IN ('FINISHED','FINISHED_WITH_REVIEW_EXCEPTION','CANCELLED') AND id<>$5 FOR UPDATE`, p.OrgID, workerID, appointment, slot, id).Scan(&occupied); err == nil {
 		return httpx.E("APPOINTMENT_SLOT_OCCUPIED", "师傅该预约时间段已有工单", 409)
 	} else if err != sql.ErrNoRows {
 		return err
@@ -726,8 +773,11 @@ func (s *Service) Reschedule(ctx context.Context, p auth.Principal, id int64, re
 	if p.Role != "ADMIN" {
 		return httpx.E("FORBIDDEN", "无权改期", 403)
 	}
+	if len([]rune(req.Reason)) > 512 {
+		return httpx.E("VALIDATION_ERROR", "改约说明最多512字", 400)
+	}
 	if !validAppointmentSlot(req.AppointmentSlot) {
-		return httpx.E("APPOINTMENT_SLOT_INVALID", "预约时间段必须为08:00至22:00每两小时一个时段", 400)
+		return httpx.E("APPOINTMENT_SLOT_INVALID", "请选择有效的上门时间", 400)
 	}
 	if acceptanceExpired(req.AppointmentAt, req.AppointmentSlot, time.Now()) {
 		return httpx.E("APPOINTMENT_EXPIRED", "预约时间段已结束，请选择新的预约时间", 400)
@@ -754,8 +804,12 @@ func (s *Service) Reschedule(ctx context.Context, p auth.Principal, id int64, re
 		return httpx.E("WORK_ORDER_STATUS_CONFLICT", "当前状态不能改期", 409)
 	}
 	if worker.Valid {
+		var lockedWorker int64
+		if err = tx.QueryRowContext(ctx, `SELECT id FROM employee_account WHERE org_id=$1 AND id=$2 FOR UPDATE`, p.OrgID, worker.Int64).Scan(&lockedWorker); err != nil {
+			return err
+		}
 		var occupied int
-		if err = tx.QueryRowContext(ctx, `SELECT 1 FROM work_order WHERE org_id=$1 AND assignee_id=$2 AND appointment_at::date=$3::date AND appointment_slot=$4 AND status NOT IN ('FINISHED','CANCELLED') AND id<>$5 FOR UPDATE`, p.OrgID, worker.Int64, req.AppointmentAt, req.AppointmentSlot, id).Scan(&occupied); err == nil {
+		if err = tx.QueryRowContext(ctx, `SELECT 1 FROM work_order WHERE org_id=$1 AND assignee_id=$2 AND (appointment_at AT TIME ZONE 'Asia/Shanghai')::date=($3::timestamptz AT TIME ZONE 'Asia/Shanghai')::date AND appointment_slot=$4 AND status NOT IN ('FINISHED','FINISHED_WITH_REVIEW_EXCEPTION','CANCELLED') AND id<>$5 FOR UPDATE`, p.OrgID, worker.Int64, req.AppointmentAt, req.AppointmentSlot, id).Scan(&occupied); err == nil {
 			return httpx.E("APPOINTMENT_SLOT_OCCUPIED", "师傅该预约时间段已有工单", 409)
 		} else if err != sql.ErrNoRows {
 			return err
@@ -772,7 +826,7 @@ func (s *Service) Reschedule(ctx context.Context, p auth.Principal, id int64, re
 	if oldTime.Valid {
 		prev = oldTime.Time
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO work_order_assignment_history(org_id,work_order_id,from_assignee_id,to_assignee_id,from_appointment_at,to_appointment_at,event_code,operator_type,operator_id,operator_name) VALUES($1,$2,$3,$3,$4,$5,'RESCHEDULED','ADMIN',$6,$7)`, p.OrgID, id, wid, prev, req.AppointmentAt, p.SubjectID, p.Name); err != nil {
+	if _, err = tx.ExecContext(ctx, `INSERT INTO work_order_assignment_history(org_id,work_order_id,from_assignee_id,to_assignee_id,from_appointment_at,to_appointment_at,event_code,operator_type,operator_id,operator_name,reason) VALUES($1,$2,$3,$3,$4,$5,'RESCHEDULED','ADMIN',$6,$7,NULLIF($8,''))`, p.OrgID, id, wid, prev, req.AppointmentAt, p.SubjectID, p.Name, strings.TrimSpace(req.Reason)); err != nil {
 		return err
 	}
 	return committed(ctx, tx, "work_order.reschedule", p.OrgID, id, 0, status, status)
@@ -792,7 +846,7 @@ func (s *Service) WorkerReschedule(ctx context.Context, p auth.Principal, id int
 	if !req.CommunicationConfirmed {
 		return httpx.E("COMMUNICATION_CONFIRMATION_REQUIRED", "请确认已与客户沟通改期", 400)
 	}
-	if !validAppointmentSlot(req.AppointmentSlot) || acceptanceExpired(req.AppointmentAt, req.AppointmentSlot, time.Now()) {
+	if !validAppointmentSlot(req.AppointmentSlot) || req.AppointmentSlot > "16:00" || acceptanceExpired(req.AppointmentAt, req.AppointmentSlot, time.Now()) {
 		return httpx.E("APPOINTMENT_SLOT_INVALID", "预约时间段不合法", 400)
 	}
 	tx, err := database.BeginTx(ctx, s.db)
@@ -814,8 +868,12 @@ func (s *Service) WorkerReschedule(ctx context.Context, p auth.Principal, id int
 	if status != WorkOrderPendingAccept && status != WorkOrderPendingArrival {
 		return httpx.E("WORK_ORDER_STATUS_CONFLICT", "当前状态不能改期", 409)
 	}
+	var lockedWorker int64
+	if err = tx.QueryRowContext(ctx, `SELECT id FROM employee_account WHERE org_id=$1 AND id=$2 FOR UPDATE`, p.OrgID, p.SubjectID).Scan(&lockedWorker); err != nil {
+		return err
+	}
 	var occupied int
-	if err = tx.QueryRowContext(ctx, `SELECT 1 FROM work_order WHERE org_id=$1 AND assignee_id=$2 AND appointment_at::date=$3::date AND appointment_slot=$4 AND status NOT IN ('FINISHED','CANCELLED') AND id<>$5 FOR UPDATE`, p.OrgID, p.SubjectID, req.AppointmentAt, req.AppointmentSlot, id).Scan(&occupied); err == nil {
+	if err = tx.QueryRowContext(ctx, `SELECT 1 FROM work_order WHERE org_id=$1 AND assignee_id=$2 AND (appointment_at AT TIME ZONE 'Asia/Shanghai')::date=($3::timestamptz AT TIME ZONE 'Asia/Shanghai')::date AND appointment_slot=$4 AND status NOT IN ('FINISHED','FINISHED_WITH_REVIEW_EXCEPTION','CANCELLED') AND id<>$5 FOR UPDATE`, p.OrgID, p.SubjectID, req.AppointmentAt, req.AppointmentSlot, id).Scan(&occupied); err == nil {
 		return httpx.E("APPOINTMENT_SLOT_OCCUPIED", "该时间段已有其他工单", 409)
 	} else if err != sql.ErrNoRows {
 		return err
@@ -1045,6 +1103,13 @@ func (s *Service) ConfirmOrder(ctx context.Context, p auth.Principal, key string
 	if !appointment.Valid || !validAppointmentSlot(appointmentSlot) {
 		return ConfirmResult{}, httpx.E("APPOINTMENT_REQUIRED", "客户预约时间段未确定，不能生成工单", 409)
 	}
+	var cancellationPending bool
+	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM order_support_request WHERE org_id=$1 AND order_id=$2 AND kind='CANCEL' AND status='PENDING')`, p.OrgID, orderID).Scan(&cancellationPending); err != nil {
+		return ConfirmResult{}, err
+	}
+	if cancellationPending {
+		return ConfirmResult{}, httpx.E("CANCELLATION_PENDING", "客户已申请取消，请先处理取消申请", 409)
+	}
 	rows, err := tx.QueryContext(ctx, `SELECT id,quantity FROM order_item WHERE org_id=$1 AND order_id=$2 ORDER BY id FOR UPDATE`, p.OrgID, orderID)
 	if err != nil {
 		return ConfirmResult{}, err
@@ -1070,10 +1135,20 @@ func (s *Service) ConfirmOrder(ctx context.Context, p auth.Principal, key string
 		return ConfirmResult{}, httpx.E("ORDER_NO_ITEMS", "订单没有订单项", 409)
 	}
 	out := ConfirmResult{OrderID: fmt.Sprint(orderID), OrderStatus: OrderFulfilling, WorkOrders: make([]WorkOrderResult, 0, len(items))}
+	var combinedID int64
 	for _, item := range items {
+		if combinedID != 0 {
+			if _, err = tx.ExecContext(ctx, `INSERT INTO work_order_item(org_id,work_order_id,order_item_id,quantity) VALUES($1,$2,$3,$4)`, p.OrgID, combinedID, item.id, item.quantity); err != nil {
+				return ConfirmResult{}, err
+			}
+			continue
+		}
 		var existing int64
 		err = tx.QueryRowContext(ctx, `SELECT work_order_id FROM work_order_item WHERE org_id=$1 AND order_item_id=$2`, p.OrgID, item.id).Scan(&existing)
 		if err == nil {
+			if req.CombineItems {
+				return ConfirmResult{}, httpx.E("ORDER_ALREADY_DISPATCHED", "已有拆分工单，请按原安排处理", 409)
+			}
 			var no, st string
 			if err = tx.QueryRowContext(ctx, `SELECT work_order_no,status FROM work_order WHERE org_id=$1 AND id=$2`, p.OrgID, existing).Scan(&no, &st); err != nil {
 				return ConfirmResult{}, err
@@ -1097,6 +1172,9 @@ func (s *Service) ConfirmOrder(ctx context.Context, p auth.Principal, key string
 			return ConfirmResult{}, err
 		}
 		out.WorkOrders = append(out.WorkOrders, WorkOrderResult{ID: fmt.Sprint(workID), WorkOrderNo: workNo, Status: WorkOrderPendingDispatch})
+		if req.CombineItems {
+			combinedID = workID
+		}
 	}
 	now := time.Now().UTC()
 	if _, err = tx.ExecContext(ctx, `UPDATE customer_order SET status=$1,version=version+1,confirmed_at=$2 WHERE org_id=$3 AND id=$4 AND version=$5`, OrderFulfilling, now, p.OrgID, orderID, req.Version); err != nil {
@@ -1222,28 +1300,40 @@ type ReviewRequest struct {
 }
 
 type CustomerOrderSummary struct {
-	PaymentRequired   bool      `json:"paymentRequired"`
-	PaidAmount        int64     `json:"paidAmount"`
-	PaymentChannel    string    `json:"paymentChannel"`
-	ID                string    `json:"id"`
-	OrderNo           string    `json:"orderNo"`
-	Status            string    `json:"status"`
-	StatusText        string    `json:"statusText"`
-	CancelReason      string    `json:"cancelReason,omitempty"`
-	TotalAmount       int64     `json:"totalAmount"`
-	ItemCount         int       `json:"itemCount"`
-	WorkOrderTotal    int       `json:"workOrderTotal"`
-	WorkOrderFinished int       `json:"workOrderFinished"`
-	CreatedAt         time.Time `json:"createdAt"`
-	StatusUpdatedAt   time.Time `json:"statusUpdatedAt"`
+	PendingAcceptanceCount int        `json:"pendingAcceptanceCount"`
+	PendingIssueCount      int        `json:"pendingIssueCount"`
+	ServiceTitle           string     `json:"serviceTitle"`
+	PaymentExpiresAt       *time.Time `json:"paymentExpiresAt,omitempty"`
+	CanCancel              bool       `json:"canCancel"`
+	PaymentRequired        bool       `json:"paymentRequired"`
+	PaidAmount             int64      `json:"paidAmount"`
+	PaymentChannel         string     `json:"paymentChannel"`
+	ID                     string     `json:"id"`
+	OrderNo                string     `json:"orderNo"`
+	Status                 string     `json:"status"`
+	StatusText             string     `json:"statusText"`
+	CancelReason           string     `json:"cancelReason,omitempty"`
+	TotalAmount            int64      `json:"totalAmount"`
+	ItemCount              int        `json:"itemCount"`
+	WorkOrderTotal         int        `json:"workOrderTotal"`
+	WorkOrderFinished      int        `json:"workOrderFinished"`
+	CreatedAt              time.Time  `json:"createdAt"`
+	StatusUpdatedAt        time.Time  `json:"statusUpdatedAt"`
 }
 type CustomerOrderPage struct {
-	Items    []CustomerOrderSummary `json:"items"`
-	Total    int64                  `json:"total"`
-	Page     int                    `json:"page"`
-	PageSize int                    `json:"pageSize"`
+	ServerNow time.Time              `json:"serverNow"`
+	Items     []CustomerOrderSummary `json:"items"`
+	Total     int64                  `json:"total"`
+	Page      int                    `json:"page"`
+	PageSize  int                    `json:"pageSize"`
 }
 type CustomerWorkOrder struct {
+	AppointmentChangeNote    string             `json:"appointmentChangeNote,omitempty"`
+	ServiceTitle             string             `json:"serviceTitle"`
+	AcceptanceDueAt          *time.Time         `json:"acceptanceDueAt,omitempty"`
+	VisitRound               int                `json:"visitRound"`
+	Visits                   []VisitHistory     `json:"visits"`
+	Rated                    bool               `json:"rated"`
 	ID                       string             `json:"id"`
 	WorkOrderNo              string             `json:"workOrderNo"`
 	Status                   string             `json:"status"`
@@ -1258,6 +1348,8 @@ type CustomerWorkOrder struct {
 	Evidence                 []CustomerEvidence `json:"evidence"`
 }
 type CustomerEvidence struct {
+	VisitRound      int       `json:"visitRound"`
+	MediaType       string    `json:"mediaType"`
 	ID              string    `json:"id"`
 	MediaID         string    `json:"mediaId"`
 	Stage           string    `json:"stage"`
@@ -1278,6 +1370,7 @@ type CustomerServiceItem struct {
 	DemandDescription  string `json:"demandDescription"`
 }
 type CustomerOrderDetail struct {
+	SupportRequests      []supportRequest      `json:"supportRequests"`
 	Items                []CustomerServiceItem `json:"items"`
 	ID                   string                `json:"id"`
 	OrderNo              string                `json:"orderNo"`
@@ -1312,21 +1405,27 @@ func (s *Service) CustomerOrders(ctx context.Context, p auth.Principal, status s
 	var out CustomerOrderPage
 	out.Page = page
 	out.PageSize = size
+	out.ServerNow = time.Now()
 	out.Items = []CustomerOrderSummary{}
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM customer_order WHERE org_id=$1 AND customer_id=$2 AND ($3='' OR CASE WHEN status='PENDING_CONFIRMATION' AND payment_required AND paid_amount<total_amount THEN 'PENDING_PAYMENT' ELSE status END=$3)`, p.OrgID, p.SubjectID, status).Scan(&out.Total); err != nil {
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM customer_order o WHERE org_id=$1 AND customer_id=$2 AND ($3='' OR ($3='PENDING_ACCEPTANCE' AND EXISTS(SELECT 1 FROM work_order aw WHERE aw.org_id=o.org_id AND aw.order_id=o.id AND aw.status IN ('WAITING_QA_AUDIT','WAITING_DIRECTOR_AUDIT','WAITING_ACCEPTANCE') AND aw.customer_acceptance_status='PENDING')) OR ($3='PENDING_RATING' AND status='COMPLETED' AND EXISTS(SELECT 1 FROM work_order rw JOIN completion_submission cs ON cs.org_id=rw.org_id AND cs.work_order_id=rw.id WHERE rw.org_id=o.org_id AND rw.order_id=o.id AND cs.attempt_no=(SELECT MAX(latest.attempt_no) FROM completion_submission latest WHERE latest.org_id=rw.org_id AND latest.work_order_id=rw.id) AND NOT EXISTS(SELECT 1 FROM customer_rating cr WHERE cr.org_id=rw.org_id AND cr.submission_id=cs.id))) OR CASE WHEN status='PENDING_CONFIRMATION' AND payment_required AND paid_amount<total_amount THEN 'PENDING_PAYMENT' ELSE status END=$3)`, p.OrgID, p.SubjectID, status).Scan(&out.Total); err != nil {
 		return out, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT o.payment_required,o.paid_amount,COALESCE((SELECT p.channel FROM payment_order p WHERE p.order_id=o.id AND p.org_id=o.org_id ORDER BY p.id DESC LIMIT 1),''),o.id,o.order_no,o.status,COALESCE(o.cancel_reason,''),o.total_amount,o.item_count,o.created_at,COALESCE(MAX(w.customer_acceptance_at),o.updated_at),COUNT(w.id),COUNT(w.id) FILTER (WHERE w.status IN ('FINISHED','FINISHED_WITH_REVIEW_EXCEPTION')) FROM customer_order o LEFT JOIN work_order w ON w.org_id=o.org_id AND w.order_id=o.id WHERE o.org_id=$1 AND o.customer_id=$2 AND ($3='' OR CASE WHEN o.status='PENDING_CONFIRMATION' AND o.payment_required AND o.paid_amount<o.total_amount THEN 'PENDING_PAYMENT' ELSE o.status END=$3) GROUP BY o.id ORDER BY o.created_at DESC LIMIT $4 OFFSET $5`, p.OrgID, p.SubjectID, status, size, (page-1)*size)
+	rows, err := s.db.QueryContext(ctx, `SELECT o.payment_expires_at,o.payment_required,o.paid_amount,o.refunded_amount,
+ EXISTS(SELECT 1 FROM order_support_request sr WHERE sr.org_id=o.org_id AND sr.order_id=o.id AND sr.kind='CANCEL' AND sr.status='PENDING'),
+ EXISTS(SELECT 1 FROM order_support_request sr WHERE sr.org_id=o.org_id AND sr.order_id=o.id AND sr.kind='AFTER_SALE' AND sr.status='PENDING'),
+ EXISTS(SELECT 1 FROM payment_refund r JOIN payment_order po ON po.org_id=r.org_id AND po.id=r.payment_id WHERE po.org_id=o.org_id AND po.order_id=o.id AND r.status IN ('PROCESSING','ABNORMAL')),COALESCE((SELECT p.channel FROM payment_order p WHERE p.order_id=o.id AND p.org_id=o.org_id ORDER BY p.id DESC LIMIT 1),''),o.id,o.order_no,o.status,COALESCE(o.cancel_reason,''),o.total_amount,o.item_count,o.created_at,COALESCE(MAX(w.customer_acceptance_at),o.updated_at),COUNT(w.id),COUNT(w.id) FILTER (WHERE w.status IN ('FINISHED','FINISHED_WITH_REVIEW_EXCEPTION')),COUNT(w.id) FILTER(WHERE w.status IN ('WAITING_QA_AUDIT','WAITING_DIRECTOR_AUDIT','WAITING_ACCEPTANCE') AND w.customer_acceptance_status='PENDING'),COUNT(w.id) FILTER(WHERE w.status IN ('REWORK_REQUIRED','SECOND_VISIT_PENDING','WAITING_CUSTOMER_SERVICE_CONFIRMATION')),COALESCE((SELECT string_agg(oi.sku_name_snapshot,'、' ORDER BY oi.id) FROM order_item oi WHERE oi.org_id=o.org_id AND oi.order_id=o.id),'上门服务') FROM customer_order o LEFT JOIN work_order w ON w.org_id=o.org_id AND w.order_id=o.id WHERE o.org_id=$1 AND o.customer_id=$2 AND ($3='' OR ($3='PENDING_ACCEPTANCE' AND EXISTS(SELECT 1 FROM work_order aw WHERE aw.org_id=o.org_id AND aw.order_id=o.id AND aw.status IN ('WAITING_QA_AUDIT','WAITING_DIRECTOR_AUDIT','WAITING_ACCEPTANCE') AND aw.customer_acceptance_status='PENDING')) OR ($3='PENDING_RATING' AND o.status='COMPLETED' AND EXISTS(SELECT 1 FROM work_order rw JOIN completion_submission cs ON cs.org_id=rw.org_id AND cs.work_order_id=rw.id WHERE rw.org_id=o.org_id AND rw.order_id=o.id AND cs.attempt_no=(SELECT MAX(latest.attempt_no) FROM completion_submission latest WHERE latest.org_id=rw.org_id AND latest.work_order_id=rw.id) AND NOT EXISTS(SELECT 1 FROM customer_rating cr WHERE cr.org_id=rw.org_id AND cr.submission_id=cs.id))) OR CASE WHEN o.status='PENDING_CONFIRMATION' AND o.payment_required AND o.paid_amount<o.total_amount THEN 'PENDING_PAYMENT' ELSE o.status END=$3) GROUP BY o.id ORDER BY o.created_at DESC LIMIT $4 OFFSET $5`, p.OrgID, p.SubjectID, status, size, (page-1)*size)
 	if err != nil {
 		return out, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var id int64
+		var id, refunded int64
+		var cancellationPending, afterSalePending, refundPending bool
 		var x CustomerOrderSummary
-		if err = rows.Scan(&x.PaymentRequired, &x.PaidAmount, &x.PaymentChannel, &id, &x.OrderNo, &x.Status, &x.CancelReason, &x.TotalAmount, &x.ItemCount, &x.CreatedAt, &x.StatusUpdatedAt, &x.WorkOrderTotal, &x.WorkOrderFinished); err != nil {
+		if err = rows.Scan(&x.PaymentExpiresAt, &x.PaymentRequired, &x.PaidAmount, &refunded, &cancellationPending, &afterSalePending, &refundPending, &x.PaymentChannel, &id, &x.OrderNo, &x.Status, &x.CancelReason, &x.TotalAmount, &x.ItemCount, &x.CreatedAt, &x.StatusUpdatedAt, &x.WorkOrderTotal, &x.WorkOrderFinished, &x.PendingAcceptanceCount, &x.PendingIssueCount, &x.ServiceTitle); err != nil {
 			return out, err
 		}
+		x.CanCancel = x.Status == OrderPendingConfirmation && x.PaidAmount == 0
 		x.ID = fmt.Sprint(id)
 		x.StatusText = statusText(x.Status)
 		if x.Status == OrderPendingConfirmation && x.PaymentRequired && x.PaidAmount < x.TotalAmount {
@@ -1334,6 +1433,16 @@ func (s *Service) CustomerOrders(ctx context.Context, p auth.Principal, status s
 		}
 		if x.Status == OrderCancelled && x.CancelReason != "" {
 			x.StatusText = cancellationLabel(x.CancelReason)
+		}
+		switch {
+		case x.Status == OrderCancelled && refundPending:
+			x.StatusText = "退款处理中"
+		case x.Status == OrderCancelled && x.PaidAmount > 0 && refunded >= x.PaidAmount:
+			x.StatusText = "已退款"
+		case cancellationPending:
+			x.StatusText = "取消申请处理中"
+		case x.Status == OrderCompleted && afterSalePending:
+			x.StatusText = "售后处理中"
 		}
 		out.Items = append(out.Items, x)
 	}
@@ -1383,14 +1492,14 @@ func (s *Service) CustomerOrder(ctx context.Context, p auth.Principal, id int64)
 	}
 	out.AppointmentSlotLabel = appointmentSlotText(out.AppointmentSlot)
 	out.WorkOrders = []CustomerWorkOrder{}
-	rows, err := s.db.QueryContext(ctx, `SELECT w.id,w.work_order_no,w.status,COALESCE(w.customer_acceptance_status,''),COALESCE(e.display_name,''),COALESCE(w.appointment_at,o.appointment_at),CASE WHEN w.appointment_at IS NULL THEN COALESCE(o.appointment_slot,'') ELSE COALESCE(w.appointment_slot,'') END,COALESCE(w.completion_summary,''),w.version FROM work_order w JOIN customer_order o ON o.org_id=w.org_id AND o.id=w.order_id LEFT JOIN employee_account e ON e.org_id=w.org_id AND e.id=w.assignee_id WHERE w.org_id=$1 AND w.order_id=$2 ORDER BY w.id`, p.OrgID, id)
+	rows, err := s.db.QueryContext(ctx, `SELECT w.id,w.work_order_no,w.status,COALESCE(w.customer_acceptance_status,''),COALESCE(e.display_name,''),COALESCE(w.appointment_at,o.appointment_at),CASE WHEN w.appointment_at IS NULL THEN COALESCE(o.appointment_slot,'') ELSE COALESCE(w.appointment_slot,'') END,COALESCE(w.completion_summary,''),w.version,EXISTS(SELECT 1 FROM customer_rating cr WHERE cr.org_id=w.org_id AND cr.work_order_id=w.id AND cr.submission_id=(SELECT cs.id FROM completion_submission cs WHERE cs.org_id=w.org_id AND cs.work_order_id=w.id ORDER BY cs.attempt_no DESC LIMIT 1)) FROM work_order w JOIN customer_order o ON o.org_id=w.org_id AND o.id=w.order_id LEFT JOIN employee_account e ON e.org_id=w.org_id AND e.id=w.assignee_id WHERE w.org_id=$1 AND w.order_id=$2 ORDER BY w.id`, p.OrgID, id)
 	if err != nil {
 		return out, err
 	}
 	for rows.Next() {
 		var wid int64
 		var x CustomerWorkOrder
-		if err = rows.Scan(&wid, &x.WorkOrderNo, &x.Status, &x.CustomerAcceptanceStatus, &x.AssigneeName, &x.AppointmentAt, &x.AppointmentSlot, &x.CompletionSummary, &x.Version); err != nil {
+		if err = rows.Scan(&wid, &x.WorkOrderNo, &x.Status, &x.CustomerAcceptanceStatus, &x.AssigneeName, &x.AppointmentAt, &x.AppointmentSlot, &x.CompletionSummary, &x.Version, &x.Rated); err != nil {
 			rows.Close()
 			return out, err
 		}
@@ -1410,14 +1519,25 @@ func (s *Service) CustomerOrder(ctx context.Context, p auth.Principal, id int64)
 	for workIndex := range out.WorkOrders {
 		work := &out.WorkOrders[workIndex]
 		workOrderID := parseID(work.ID)
-		ers, ee := s.db.QueryContext(ctx, `SELECT e.id,e.media_id,e.stage,COALESCE(e.work_order_item_id,0),COALESCE(e.unit_no,0),COALESCE(oi.sku_name_snapshot,''),e.created_at FROM work_order_evidence e LEFT JOIN work_order_item wi ON wi.org_id=e.org_id AND wi.id=e.work_order_item_id LEFT JOIN order_item oi ON oi.org_id=wi.org_id AND oi.id=wi.order_item_id WHERE e.org_id=$1 AND e.work_order_id=$2 AND e.customer_visible=true ORDER BY e.work_order_item_id NULLS LAST,e.unit_no,e.stage,e.created_at,e.id`, p.OrgID, workOrderID)
+		if err = s.db.QueryRowContext(ctx, `SELECT visit_round,auto_accept_due_at,COALESCE((SELECT string_agg(oi.sku_name_snapshot,'、' ORDER BY wi.id) FROM work_order_item wi JOIN order_item oi ON oi.org_id=wi.org_id AND oi.id=wi.order_item_id WHERE wi.org_id=w.org_id AND wi.work_order_id=w.id),'上门服务'),
+ COALESCE((SELECT CASE WHEN h.event_code='RESCHEDULED' THEN h.reason WHEN h.event_code='WORKER_RESCHEDULE_REQUESTED' THEN '已与师傅沟通调整上门时间' ELSE NULL END
+ FROM work_order_assignment_history h WHERE h.org_id=w.org_id AND h.work_order_id=w.id
+ AND h.event_code IN ('RESCHEDULED','WORKER_RESCHEDULE_REQUESTED','FOLLOWUP_SCHEDULED') ORDER BY h.created_at DESC,h.id DESC LIMIT 1),'')
+ FROM work_order w WHERE org_id=$1 AND id=$2`, p.OrgID, workOrderID).Scan(&work.VisitRound, &work.AcceptanceDueAt, &work.ServiceTitle, &work.AppointmentChangeNote); err != nil {
+			return out, err
+		}
+		work.Visits, err = s.visitHistory(ctx, p.OrgID, workOrderID)
+		if err != nil {
+			return out, err
+		}
+		ers, ee := s.db.QueryContext(ctx, `SELECT e.id,e.media_id,e.stage,COALESCE(e.work_order_item_id,0),COALESCE(e.unit_no,0),COALESCE(oi.sku_name_snapshot,''),e.created_at,m.media_type,e.visit_round FROM work_order_evidence e JOIN media_asset m ON m.org_id=e.org_id AND m.id=e.media_id LEFT JOIN work_order_item wi ON wi.org_id=e.org_id AND wi.id=e.work_order_item_id LEFT JOIN order_item oi ON oi.org_id=wi.org_id AND oi.id=wi.order_item_id WHERE e.org_id=$1 AND e.work_order_id=$2 AND e.customer_visible=true ORDER BY e.work_order_item_id NULLS LAST,e.unit_no,e.stage,e.created_at,e.id`, p.OrgID, workOrderID)
 		if ee != nil {
 			return out, ee
 		}
 		for ers.Next() {
 			var eid, mid, itemID int64
 			var ev CustomerEvidence
-			if ee = ers.Scan(&eid, &mid, &ev.Stage, &itemID, &ev.UnitNo, &ev.ItemName, &ev.CreatedAt); ee != nil {
+			if ee = ers.Scan(&eid, &mid, &ev.Stage, &itemID, &ev.UnitNo, &ev.ItemName, &ev.CreatedAt, &ev.MediaType, &ev.VisitRound); ee != nil {
 				ers.Close()
 				return out, ee
 			}
@@ -1434,6 +1554,10 @@ func (s *Service) CustomerOrder(ctx context.Context, p auth.Principal, id int64)
 			return out, ee
 		}
 		ers.Close()
+	}
+	out.SupportRequests, err = s.supportRequests(ctx, p.OrgID, id)
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -1504,7 +1628,7 @@ func (s *Service) CustomerAcceptance(ctx context.Context, p auth.Principal, id i
 	} else if internalReviewStatus == "APPROVED" {
 		to, nextClosure, nextVisit, nextOutcome, finished = WorkOrderFinished, "FINISHED", "FINISHED", "NORMAL", true
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE work_order SET status=$1,customer_acceptance_status=$2,customer_acceptance_source='MANUAL',customer_acceptance_at=CURRENT_TIMESTAMP(3),closure_status=$3,visit_status=$4,completion_outcome=NULLIF($5,''),closed_at=CASE WHEN $6::boolean THEN CURRENT_TIMESTAMP(3) ELSE closed_at END,finished_at=CASE WHEN $6::boolean THEN CURRENT_TIMESTAMP(3) ELSE finished_at END,version=version+1 WHERE org_id=$7 AND id=$8 AND version=$9`, to, map[bool]string{true: "REJECTED", false: "MANUAL_ACCEPTED"}[req.Decision == "REJECT"], nextClosure, nextVisit, nextOutcome, finished, p.OrgID, id, req.Version); err != nil {
+	if _, err = tx.ExecContext(ctx, `UPDATE work_order SET status=$1,customer_acceptance_status=$2,customer_acceptance_source='MANUAL',customer_acceptance_at=CURRENT_TIMESTAMP(3),closure_status=$3,visit_status=$4,completion_outcome=CASE WHEN $6::boolean AND visit_round>1 THEN 'SECOND_VISIT_COMPLETED' ELSE NULLIF($5,'') END,closed_at=CASE WHEN $6::boolean THEN CURRENT_TIMESTAMP(3) ELSE closed_at END,finished_at=CASE WHEN $6::boolean THEN CURRENT_TIMESTAMP(3) ELSE finished_at END,review_note=CASE WHEN $10::boolean THEN $11 ELSE review_note END,version=version+1 WHERE org_id=$7 AND id=$8 AND version=$9`, to, map[bool]string{true: "REJECTED", false: "MANUAL_ACCEPTED"}[req.Decision == "REJECT"], nextClosure, nextVisit, nextOutcome, finished, p.OrgID, id, req.Version, req.Decision == "REJECT", strings.TrimSpace(req.Reason)); err != nil {
 		return err
 	}
 	var submissionID int64
@@ -1546,54 +1670,7 @@ func (s *Service) UploadEvidence(ctx context.Context, p auth.Principal, id int64
 func parseID(v string) int64 { var n int64; fmt.Sscan(v, &n); return n }
 
 func (s *Service) BindEvidence(ctx context.Context, p auth.Principal, id int64, req EvidenceRequest) error {
-	if p.Role != "WORKER" {
-		return httpx.E("FORBIDDEN", "无权绑定工单证据", 403)
-	}
-	if req.Stage != "BEFORE" && req.Stage != "AFTER" {
-		return httpx.E("VALIDATION_ERROR", "证据节点不合法", 400)
-	}
-	if req.WorkOrderItemID <= 0 || req.UnitNo <= 0 {
-		return httpx.E("EVIDENCE_SLOT_REQUIRED", "请选择对应的服务项目和服务数量", 400)
-	}
-	var status string
-	var requiredPairs int
-	if err := s.db.QueryRowContext(ctx, `SELECT w.status,1 FROM work_order w JOIN work_order_item wi ON wi.org_id=w.org_id AND wi.work_order_id=w.id JOIN order_item oi ON oi.org_id=wi.org_id AND oi.id=wi.order_item_id WHERE w.org_id=$1 AND w.id=$2 AND w.assignee_id=$3 AND wi.id=$4`, p.OrgID, id, p.SubjectID, req.WorkOrderItemID).Scan(&status, &requiredPairs); err == sql.ErrNoRows {
-		return httpx.E("WORK_ORDER_NOT_ASSIGNED_TO_YOU", "工单不属于当前师傅", 403)
-	} else if err != nil {
-		return err
-	}
-	if status != WorkOrderPendingArrival && status != WorkOrderArrived && status != WorkOrderInService {
-		return httpx.E("WORK_ORDER_STATUS_CONFLICT", "当前状态不能绑定证据", 409)
-	}
-	if req.UnitNo > 32 {
-		return httpx.E("EVIDENCE_SLOT_INVALID", "补充凭证最多32组", 400)
-	}
-	var bound int
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM work_order_evidence WHERE org_id=$1 AND work_order_id=$2 AND work_order_item_id=$3 AND unit_no=$4 AND stage=$5`, p.OrgID, id, req.WorkOrderItemID, req.UnitNo, req.Stage).Scan(&bound); err != nil {
-		return err
-	}
-	if bound > 0 {
-		return httpx.E("EVIDENCE_SLOT_FILLED", "该对象的服务前后凭证已上传，请勿重复上传", 409)
-	}
-	visible := true
-	if req.CustomerVisible != nil {
-		visible = *req.CustomerVisible
-	}
-	result, err := s.db.ExecContext(ctx, `INSERT INTO work_order_evidence(org_id,work_order_id,media_id,stage,work_order_item_id,unit_no,customer_visible,uploaded_by) SELECT $1,$2,m.id,$3,$4,$5,$6,$7 FROM media_asset m WHERE m.org_id=$1 AND m.id=$8 AND m.owner_type='WORK_ORDER' AND m.owner_id=$2 AND m.purpose='WORK_ORDER_EVIDENCE' AND m.status='READY' ON CONFLICT DO NOTHING`, p.OrgID, id, req.Stage, req.WorkOrderItemID, req.UnitNo, visible, p.SubjectID, req.MediaID)
-	if err != nil {
-		return err
-	}
-	if affected, _ := result.RowsAffected(); affected == 0 {
-		return httpx.E("EVIDENCE_SLOT_FILLED", "该对象的服务前后凭证已上传，或图片已被绑定", 409)
-	}
-	var exists int
-	if err = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM work_order_evidence WHERE org_id=$1 AND work_order_id=$2 AND media_id=$3`, p.OrgID, id, req.MediaID).Scan(&exists); err != nil {
-		return err
-	}
-	if exists == 0 {
-		return httpx.E("EVIDENCE_NOT_ACCESSIBLE", "媒体不存在或不属于当前工单", 403)
-	}
-	return nil
+	return s.writeWorkerEvidence(ctx, p, id, 0, req, 0)
 }
 
 func (s *Service) SubmitCompletion(ctx context.Context, p auth.Principal, id int64, req CompletionRequest, key string) error {
@@ -1650,7 +1727,7 @@ func (s *Service) SubmitCompletion(ctx context.Context, p auth.Principal, id int
 		return httpx.E("WORK_ORDER_STATUS_CONFLICT", "当前状态不能提交完工", 409)
 	}
 	var missingPairs int
-	if err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM work_order_item wi JOIN order_item oi ON oi.org_id=wi.org_id AND oi.id=wi.order_item_id CROSS JOIN LATERAL generate_series(1,1) AS unit(unit_no) WHERE wi.org_id=$1 AND wi.work_order_id=$2 AND (NOT EXISTS (SELECT 1 FROM work_order_evidence e WHERE e.org_id=wi.org_id AND e.work_order_id=wi.work_order_id AND e.work_order_item_id=wi.id AND e.unit_no=unit.unit_no AND e.stage='BEFORE') OR NOT EXISTS (SELECT 1 FROM work_order_evidence e WHERE e.org_id=wi.org_id AND e.work_order_id=wi.work_order_id AND e.work_order_item_id=wi.id AND e.unit_no=unit.unit_no AND e.stage='AFTER'))`, p.OrgID, id).Scan(&missingPairs); err != nil {
+	if err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM work_order_item wi JOIN order_item oi ON oi.org_id=wi.org_id AND oi.id=wi.order_item_id CROSS JOIN LATERAL generate_series(1,1) AS unit(unit_no) WHERE wi.org_id=$1 AND wi.work_order_id=$2 AND (NOT EXISTS (SELECT 1 FROM work_order_evidence e WHERE e.org_id=wi.org_id AND e.work_order_id=wi.work_order_id AND e.work_order_item_id=wi.id AND e.unit_no=unit.unit_no AND e.visit_round=(SELECT visit_round FROM work_order WHERE id=wi.work_order_id AND org_id=wi.org_id) AND e.stage='BEFORE') OR NOT EXISTS (SELECT 1 FROM work_order_evidence e WHERE e.org_id=wi.org_id AND e.work_order_id=wi.work_order_id AND e.work_order_item_id=wi.id AND e.unit_no=unit.unit_no AND e.visit_round=(SELECT visit_round FROM work_order WHERE id=wi.work_order_id AND org_id=wi.org_id) AND e.stage='AFTER'))`, p.OrgID, id).Scan(&missingPairs); err != nil {
 		return err
 	}
 	if missingPairs > 0 {
@@ -1659,7 +1736,7 @@ func (s *Service) SubmitCompletion(ctx context.Context, p auth.Principal, id int
 	if _, err = tx.ExecContext(ctx, `UPDATE work_order SET status=$1,visit_status='COMPLETION_SUBMITTED',customer_acceptance_status='PENDING',internal_review_status='PENDING_QA',closure_status='OPEN',completion_summary=$2,completion_submitted_at=CURRENT_TIMESTAMP(3),completion_submission_at=CURRENT_TIMESTAMP(3),auto_accept_due_at=CURRENT_TIMESTAMP(3)+INTERVAL '7 days',version=version+1 WHERE org_id=$3 AND id=$4 AND version=$5`, WorkOrderWaitingQAAudit, summary, p.OrgID, id, req.Version); err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO completion_submission(org_id,work_order_id,attempt_no,worker_id,summary) SELECT $1,$2,COALESCE(MAX(attempt_no),0)+1,$3,$4 FROM completion_submission WHERE org_id=$1 AND work_order_id=$2`, p.OrgID, id, p.SubjectID, summary); err != nil {
+	if _, err = tx.ExecContext(ctx, `INSERT INTO completion_submission(org_id,work_order_id,attempt_no,worker_id,summary,visit_round) SELECT $1,$2,COALESCE(MAX(attempt_no),0)+1,$3,$4,(SELECT visit_round FROM work_order WHERE org_id=$1 AND id=$2) FROM completion_submission WHERE org_id=$1 AND work_order_id=$2`, p.OrgID, id, p.SubjectID, summary); err != nil {
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO work_order_status_history(org_id,work_order_id,from_status,to_status,event_code,operator_type,operator_id,operator_name) VALUES($1,$2,$3,$4,'COMPLETION_SUBMITTED','WORKER',$5,$6)`, p.OrgID, id, status, WorkOrderWaitingQAAudit, p.SubjectID, p.Name); err != nil {
@@ -1717,6 +1794,9 @@ func (s *Service) ReviewCompletion(ctx context.Context, p auth.Principal, id int
 }
 
 func cancellationLabel(reason string) string {
+	if reason == "用户主动取消" {
+		return "已取消"
+	}
 	if reason == "支付超时" || reason == "支付超时或交易已关闭" {
 		return "支付已关闭"
 	}

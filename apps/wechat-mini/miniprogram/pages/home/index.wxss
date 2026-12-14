@@ -45,4 +45,5 @@
 .cart-icon-wrap{position:relative;width:21px;height:21px;flex:none}
 .cart-icon-wrap image{width:21px;height:21px}
 .cart-count{position:absolute;right:-8px;top:-10px;min-width:18px;height:18px;line-height:18px;padding:0 4px;box-sizing:border-box;border-radius:10px;background:var(--color-primary);color:var(--color-on-primary);font-size:11px;text-align:center;white-space:nowrap}
+.business-disclosure{width:fit-content;margin:0 16px;padding:8px 0;color:var(--color-primary);font-size:13px}
 @media(max-width:350px){.promise{gap:8px}.promise view{gap:3px}.service-card{padding:12px;gap:10px}.service-cover{width:76px;height:76px}.service-name{font-size:15px}}

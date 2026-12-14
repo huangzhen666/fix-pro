@@ -70,6 +70,10 @@ npm run check
 
 后台使用 HttpOnly Cookie 会话和 CSRF Token，不再把 Basic 凭据保存到浏览器；权限、角色和用户管理入口位于“角色与权限”和“后台用户”。
 
+经营概览需要 `dashboard.view` 权限，展示当前组织的今日订单、微信真实收款、成功退款、新增客户、运营待办和近 7 天趋势，每分钟刷新。统计按北京时间自然日计算；收款按支付成功时间、退款按退款成功时间归属，排除 MOCK 通道。下单金额包含取消及未付款订单，不代表收入；净收款可为负数。待确认订单包含尚未付款的订单。待办链接按模块查看权限显示，并携带状态筛选。材料库存、售后质保和企业合同的占位菜单及路由已移除。
+
+经营概览数据库测试使用已完成迁移、库名以 `_test` 结尾的独立 PostgreSQL，通过 `DASHBOARD_TEST_DSN` 注入后执行 `go -C apps/server-go test -race ./internal/dashboard ./internal/app -count=1`；覆盖跨日边界、真实与模拟交易、退款、组织隔离及会话权限。CI 已启用这些测试。
+
 ## 后端质量命令
 
 ```powershell
@@ -81,6 +85,8 @@ go build ./cmd/server ./cmd/migrate
 ```
 
 正向链路和接口级验证步骤见 [本地开发与正向链路验证手册](docs/runbooks/local-development.md)。数据库迁移设计与执行清单见 [SPEC-003](docs/specs/SPEC-003-MySQL迁移PostgreSQL.md) 和 [PLAN-003](docs/plans/PLAN-003-MySQL迁移PostgreSQL.md)。
+
+当前三端业务流程、状态分支、上线缺口与后续自动化顺序见 [业务流程与测试准备](docs/testing/README.md)；[完整用例](docs/testing/cases.md) 和 [JSON 用例库](docs/testing/cases.json) 按稳定 ID 关联流程、数据集和已有测试参考。执行 `node docs/testing/validate.mjs` 检查资料，编辑 JSON 后使用 `--render` 同步人读用例与汇总。用例设计状态不代表已经执行或通过。
 
 ## PLAN-011 客户手机号登录与用户管理
 

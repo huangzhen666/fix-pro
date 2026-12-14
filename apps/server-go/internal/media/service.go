@@ -8,22 +8,27 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"github.com/fixpro/server/internal/platform/database"
-	"github.com/fixpro/server/internal/platform/logging"
-	"go.uber.org/zap"
 	"io"
+	"io/fs"
 	"mime/multipart"
-	"os"
+	"net/http"
 	"path/filepath"
 	"strings"
+	"time"
+
+	"go.uber.org/zap"
 
 	"github.com/fixpro/server/internal/platform/auth"
+	"github.com/fixpro/server/internal/platform/config"
+	"github.com/fixpro/server/internal/platform/database"
 	"github.com/fixpro/server/internal/platform/httpx"
+	"github.com/fixpro/server/internal/platform/logging"
 )
 
 type Service struct {
-	db   *sql.DB
-	root string
+	db           *sql.DB
+	store        storage
+	uploadLimits *config.MediaUploadLimits
 }
 type Uploaded struct {
 	ID          string `json:"id"`
@@ -38,14 +43,11 @@ type asset struct {
 }
 
 func New(db *sql.DB, root string) (*Service, error) {
-	root, err := filepath.Abs(root)
+	store, err := newLocalStorage(root)
 	if err != nil {
 		return nil, err
 	}
-	if err = os.MkdirAll(root, 0750); err != nil {
-		return nil, err
-	}
-	return &Service{db: db, root: root}, nil
+	return &Service{db: db, store: store}, nil
 }
 
 func (s *Service) Upload(ctx context.Context, p auth.Principal, fh *multipart.FileHeader, purpose string, imageOnly bool) (Uploaded, error) {
@@ -53,26 +55,23 @@ func (s *Service) Upload(ctx context.Context, p auth.Principal, fh *multipart.Fi
 	if p.Role == "CUSTOMER" {
 		ownerType, ownerID = "CUSTOMER", p.SubjectID
 	}
-	return s.upload(ctx, fh, purpose, imageOnly, p.OrgID, ownerType, ownerID)
+	return s.upload(ctx, p, fh, purpose, imageOnly, ownerType, ownerID)
 }
 
 func (s *Service) UploadWorkOrder(ctx context.Context, p auth.Principal, workOrderID int64, fh *multipart.FileHeader) (Uploaded, error) {
 	if p.Role != "WORKER" {
 		return Uploaded{}, httpx.E("FORBIDDEN", "无权上传工单证据", 403)
 	}
-	return s.upload(ctx, fh, "WORK_ORDER_EVIDENCE", true, p.OrgID, "WORK_ORDER", workOrderID)
+	return s.upload(ctx, p, fh, "WORK_ORDER_EVIDENCE", false, "WORK_ORDER", workOrderID)
 }
 
-func (s *Service) upload(ctx context.Context, fh *multipart.FileHeader, purpose string, imageOnly bool, orgID int64, ownerType string, ownerID int64) (Uploaded, error) {
-	if fh == nil {
+func (s *Service) upload(ctx context.Context, p auth.Principal, fh *multipart.FileHeader, purpose string, imageOnly bool, ownerType string, ownerID int64) (Uploaded, error) {
+	if fh == nil || fh.Size <= 0 {
 		return Uploaded{}, httpx.E("MEDIA_NOT_FOUND", "请选择文件", 400)
 	}
-	max := int64(50 << 20)
-	if imageOnly {
-		max = 10 << 20
-	}
-	if fh.Size <= 0 || fh.Size > max {
-		return Uploaded{}, httpx.E("MEDIA_SIZE_EXCEEDED", "文件超过大小限制", 413)
+	limit := uploadLimit(purpose, imageOnly)
+	if fh.Size > limit {
+		return Uploaded{}, uploadSizeError(limit)
 	}
 	f, err := fh.Open()
 	if err != nil {
@@ -88,45 +87,55 @@ func (s *Service) upload(ctx context.Context, fh *multipart.FileHeader, purpose 
 	if ct == "" || (imageOnly && kind != "IMAGE") {
 		return Uploaded{}, httpx.E("MEDIA_TYPE_NOT_SUPPORTED", "文件内容或类型不支持", 400)
 	}
-	if kind == "IMAGE" && fh.Size > 10<<20 || kind == "VIDEO" && fh.Size > 50<<20 {
-		return Uploaded{}, httpx.E("MEDIA_SIZE_EXCEEDED", "文件超过大小限制", 413)
+	if kind == "IMAGE" && fh.Size > MaxImageBytes {
+		return Uploaded{}, uploadSizeError(MaxImageBytes)
 	}
 	key := strings.ToLower(purpose) + "/" + randomName() + ext
-	target := filepath.Clean(filepath.Join(s.root, filepath.FromSlash(key)))
-	if !strings.HasPrefix(target, s.root+string(os.PathSeparator)) {
-		return Uploaded{}, httpx.E("MEDIA_ACCESS_DENIED", "非法媒体路径", 403)
-	}
-	if err = os.MkdirAll(filepath.Dir(target), 0750); err != nil {
+	if _, err = f.Seek(0, io.SeekStart); err != nil {
 		return Uploaded{}, err
 	}
-	out, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0640)
+	if s.uploadLimits != nil {
+		if err := s.reserveUpload(ctx, p, fh.Size); err != nil {
+			return Uploaded{}, err
+		}
+	}
+	if err = s.store.Put(ctx, key, ct, fh.Size, f); err != nil {
+		if s.uploadLimits != nil {
+			failure := httpx.E("MEDIA_STORAGE_UNAVAILABLE", "暂时无法上传，请稍后重试", http.StatusServiceUnavailable)
+			failure.Cause = err
+			return Uploaded{}, failure
+		}
+		return Uploaded{}, err
+	}
+	tx, err := database.BeginTx(ctx, s.db)
 	if err != nil {
+		s.removeUnregisteredUpload(ctx, key)
 		return Uploaded{}, err
 	}
-	written, copyErr := io.Copy(out, br)
-	closeErr := out.Close()
-	if copyErr != nil || closeErr != nil || written != fh.Size {
-		_ = os.Remove(target)
-		if copyErr != nil {
-			return Uploaded{}, copyErr
-		}
-		if closeErr != nil {
-			return Uploaded{}, closeErr
-		}
-		return Uploaded{}, errors.New("uploaded size mismatch")
-	}
+	defer tx.Rollback()
 	var id int64
-	err = s.db.QueryRowContext(ctx, `INSERT INTO media_asset(org_id,owner_type,owner_id,purpose,media_type,original_name,object_key,content_type,size_bytes,status) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'READY') RETURNING id`, orgID, ownerType, ownerID, purpose, kind, safeName(fh.Filename), key, ct, written).Scan(&id)
+	err = tx.QueryRowContext(ctx, `INSERT INTO media_asset(org_id,owner_type,owner_id,purpose,media_type,original_name,object_key,content_type,size_bytes,status) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'READY') RETURNING id`, p.OrgID, ownerType, ownerID, purpose, kind, safeName(fh.Filename), key, ct, fh.Size).Scan(&id)
 	if err != nil {
-		_ = os.Remove(target)
+		_ = tx.Rollback()
+		s.removeUnregisteredUpload(ctx, key)
+		return Uploaded{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		// Keep the object because a lost connection can hide a successful commit.
 		return Uploaded{}, err
 	}
 	logging.Bind(ctx, zap.String("mediaId", fmt.Sprint(id)))
-	logging.Event(ctx, "media", "media.uploaded", zap.Int64("size", written), zap.String("contentType", ct))
-	return Uploaded{ID: fmt.Sprint(id), MediaType: kind, ContentType: ct, Size: written}, nil
+	logging.Event(ctx, "media", "media.uploaded", zap.Int64("size", fh.Size), zap.String("contentType", ct))
+	return Uploaded{ID: fmt.Sprint(id), MediaType: kind, ContentType: ct, Size: fh.Size}, nil
 }
 
-func (s *Service) Read(ctx context.Context, id int64, p *auth.Principal, public bool) (asset, *os.File, error) {
+func (s *Service) removeUnregisteredUpload(ctx context.Context, key string) {
+	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	_ = s.store.Remove(cleanupCtx, key)
+}
+
+func (s *Service) Read(ctx context.Context, id int64, p *auth.Principal, public bool) (asset, readSeekCloser, error) {
 	a, err := s.get(ctx, id)
 	if err != nil {
 		return asset{}, nil, err
@@ -170,12 +179,11 @@ func (s *Service) Read(ctx context.Context, id int64, p *auth.Principal, public 
 	if a.Status != "READY" {
 		return asset{}, nil, httpx.E("MEDIA_NOT_READY", "媒体不可用", 409)
 	}
-	path := filepath.Clean(filepath.Join(s.root, filepath.FromSlash(a.Key)))
-	if !strings.HasPrefix(path, s.root+string(os.PathSeparator)) {
+	f, err := s.store.Open(ctx, a.Key, a.Size)
+	if errors.Is(err, errInvalidKey) {
 		return asset{}, nil, httpx.E("MEDIA_ACCESS_DENIED", "非法媒体路径", 403)
 	}
-	f, err := os.Open(path)
-	if os.IsNotExist(err) {
+	if errors.Is(err, fs.ErrNotExist) {
 		return asset{}, nil, httpx.E("MEDIA_NOT_FOUND", "媒体文件不存在", 404)
 	}
 	if err == nil {
@@ -191,8 +199,9 @@ func (s *Service) Delete(ctx context.Context, id int64, p auth.Principal) error 
 	}
 	defer tx.Rollback()
 	var org, owner int64
-	var ownerType, key, status string
-	e = tx.QueryRowContext(ctx, `SELECT org_id,owner_id,owner_type,object_key,status FROM media_asset WHERE id=$1 FOR UPDATE`, id).Scan(&org, &owner, &ownerType, &key, &status)
+	var ownerType, key string
+	var deletedAt sql.NullTime
+	e = tx.QueryRowContext(ctx, `SELECT org_id,owner_id,owner_type,object_key,object_deleted_at FROM media_asset WHERE id=$1 FOR UPDATE`, id).Scan(&org, &owner, &ownerType, &key, &deletedAt)
 	if e == sql.ErrNoRows {
 		return httpx.E("MEDIA_NOT_FOUND", "媒体不存在", 404)
 	}
@@ -203,7 +212,7 @@ func (s *Service) Delete(ctx context.Context, id int64, p auth.Principal) error 
 		return httpx.E("MEDIA_NOT_FOUND", "媒体不存在", 404)
 	}
 	var refs int
-	e = tx.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM sku_snapshot_media WHERE media_id=$1)+(SELECT count(*) FROM service_sku WHERE cover_media_id=$1)+(SELECT count(*) FROM service_sku_media WHERE media_id=$1)+(SELECT count(*) FROM shopping_cart_item_media WHERE media_id=$1)+(SELECT count(*) FROM order_item_media WHERE media_id=$1)+(SELECT count(*) FROM order_demand_history_media WHERE media_id=$1)+(SELECT count(*) FROM employee_account WHERE avatar_media_id=$1)+(SELECT count(*) FROM worker_certificate_media WHERE media_id=$1)+(SELECT count(*) FROM work_order_evidence WHERE media_id=$1)+(SELECT count(*) FROM customer WHERE avatar_media_id=$1)`, id).Scan(&refs)
+	e = tx.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM sku_snapshot_media WHERE media_id=$1)+(SELECT count(*) FROM service_sku WHERE cover_media_id=$1)+(SELECT count(*) FROM service_sku_media WHERE media_id=$1)+(SELECT count(*) FROM shopping_cart_item_media WHERE media_id=$1)+(SELECT count(*) FROM order_item_media WHERE media_id=$1)+(SELECT count(*) FROM order_demand_history_media WHERE media_id=$1)+(SELECT count(*) FROM employee_account WHERE avatar_media_id=$1)+(SELECT count(*) FROM worker_certificate_media WHERE media_id=$1)+(SELECT count(*) FROM work_order_evidence WHERE media_id=$1)+(SELECT count(*) FROM customer WHERE avatar_media_id=$1)+(SELECT count(*) FROM work_order_event WHERE CASE WHEN event_code IN ('EVIDENCE_REPLACED','EVIDENCE_REMOVED') THEN note::jsonb->>'previousMediaId' END=CAST($1 AS text))`, id).Scan(&refs)
 	if e != nil {
 		return e
 	}
@@ -216,16 +225,23 @@ func (s *Service) Delete(ctx context.Context, id int64, p auth.Principal) error 
 	if e = tx.Commit(); e != nil {
 		return e
 	}
-	path := filepath.Clean(filepath.Join(s.root, filepath.FromSlash(key)))
-	if !strings.HasPrefix(path, s.root+string(os.PathSeparator)) {
-		return httpx.E("MEDIA_ACCESS_DENIED", "非法媒体路径", 403)
+	if deletedAt.Valid {
+		return nil
 	}
-	e = os.Remove(path)
-	if os.IsNotExist(e) {
-		e = nil
-	}
-	return e
+	return s.removeVoidedObject(ctx, id, key)
 }
+
+func (s *Service) removeVoidedObject(ctx context.Context, id int64, key string) error {
+	if err := s.store.Remove(ctx, key); err != nil {
+		if errors.Is(err, errInvalidKey) {
+			return httpx.E("MEDIA_ACCESS_DENIED", "非法媒体路径", 403)
+		}
+		return err
+	}
+	_, err := s.db.ExecContext(ctx, `UPDATE media_asset SET object_deleted_at=now() WHERE id=$1 AND status='VOID' AND object_deleted_at IS NULL`, id)
+	return err
+}
+
 func (s *Service) get(ctx context.Context, id int64) (asset, error) {
 	var a asset
 	err := s.db.QueryRowContext(ctx, `SELECT id,org_id,owner_type,owner_id,purpose,media_type,original_name,object_key,content_type,size_bytes,status FROM media_asset WHERE id=$1`, id).Scan(&a.ID, &a.OrgID, &a.OwnerType, &a.OwnerID, &a.Purpose, &a.MediaType, &a.Name, &a.Key, &a.ContentType, &a.Size, &a.Status)

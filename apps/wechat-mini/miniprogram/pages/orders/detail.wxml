@@ -1,57 +1,41 @@
-<block wx:if="{{sessionReady}}"><view class="page" wx:if="{{order}}">
-  <view class="card order-card">
-    <view class="order-header">
-      <text class="order-no">订单号 {{order.orderNo}}</text>
-      <text class="order-status">{{order.stageLabel}}</text>
+<block wx:if="{{sessionReady}}"><view class="page {{paymentPending ? 'payment-page' : ''}}" wx:if="{{order}}">
+  <view wx:if="{{paymentPending}}" class="payment-screen">
+    <view class="payment-card">
+      <text class="payment-caption">应付金额</text>
+      <view class="payment-amount"><text class="payment-currency">¥</text><text>{{order.totalAmountText}}</text></view>
+      <view wx:if="{{payment.expiresAt && !paymentResultReady}}" class="payment-deadline">{{paymentExpired ? '支付已超时，正在确认订单状态' : '请在 ' + countdownText + ' 内完成支付'}}</view>
+      <view class="payment-service">{{paymentServiceSummary}}</view>
+      <view wx:if="{{payment.payments[0].channel === 'MOCK'}}" class="payment-test-note">测试订单，模拟支付不扣款</view>
+      <button class="payment-submit" type="primary" loading="{{paying}}" disabled="{{paying || cancelling || (paymentExpired && !paymentResultReady)}}" bindtap="pay">{{paymentResultReady ? '查看下单结果' : paymentExpired ? '支付已超时' : paying ? '正在确认支付…' : '确认支付'}}</button>
     </view>
-    <view class="amount-row"><text>订单金额</text><text class="amount">¥{{order.totalAmountText}}</text></view>
-    <view wx:if="{{payment}}" class="info-row"><text class="info-label">付款状态</text><text class="info-value">{{paymentLabel}} {{payment.payments[0].channel === 'MOCK' ? '（模拟支付，无真实扣款）' : ''}}</text></view>
-    <view wx:if="{{payment.expiresAt && payment.status === 'UNPAID'}}" class="muted">支付截止 {{payment.expiresAt}}</view>
-    <button wx:if="{{payment.required && payment.status === 'UNPAID' && order.status === 'PENDING_CONFIRMATION'}}" type="primary" loading="{{paying}}" disabled="{{paying}}" bindtap="pay">立即支付 ¥{{order.totalAmountText}}</button>
-    <view class="info-row"><text class="info-label">下单时间</text><text class="info-value">{{order.createdAtText}}</text></view>
-    <view class="info-section-title">上门信息</view>
-    <view class="info-row"><text class="info-label">联系人</text><text class="info-value">{{order.contactName}} {{order.contactMobile}}</text></view>
-    <view class="info-row address"><text class="info-label">服务地址</text><text class="info-value">{{order.serviceAddress}}</text></view>
-    <view class="info-row"><text class="info-label">预约时间</text><text class="info-value">{{order.appointmentText}}</text></view>
-    <view wx:if="{{order.cancelReason}}" class="cancel-reason">取消说明：{{order.cancelReason}}</view>
-    <button wx:if="{{order.status === 'CANCELLED' && order.cancelReason}}" class="reorder-button" loading="{{reordering}}" disabled="{{reordering}}" bindtap="reorder">重新下单</button>
+    <view class="payment-secondary">
+      <button class="payment-link" bindtap="togglePaymentDetails" aria-expanded="{{showPaymentDetails}}">{{showPaymentDetails ? '收起订单详情' : '查看订单详情'}}</button>
+      <button wx:if="{{payment.canCancel && !paymentResultReady}}" class="payment-link" loading="{{cancelling}}" disabled="{{cancelling || paying}}" bindtap="cancelOrder">取消订单</button>
+    </view>
   </view>
-
+  <block wx:if="{{!paymentPending || showPaymentDetails}}">
+  <view class="card order-hero"><view class="hero-title">{{order.stageLabel}}</view><view class="hero-hint">{{order.statusHint}}</view><view class="hero-services"><text wx:for="{{order.items}}" wx:key="id">{{item.name}} × {{item.quantity}}{{item.unit}}</text></view><view wx:if="{{order.workOrders.length <= 1 && order.status !== 'CANCELLED'}}" class="info-row"><text class="info-label">{{order.workOrders[0].assigneeName ? '上门时间' : '期望上门时间'}}</text><text class="info-value">{{order.appointmentText}}</text></view><view class="info-row address"><text class="info-label">服务地址</text><text class="info-value">{{order.serviceAddress}}</text></view><view class="info-row"><text class="info-label">联系人</text><text class="info-value">{{order.contactName}} {{order.contactMobile}}</text></view><button wx:if="{{order.canRequestCancel}}" class="cancel-order-button" disabled="{{supportBusy}}" bindtap="submitSupport">申请取消</button><button wx:if="{{payment.canCancel && !paymentPending}}" class="cancel-order-button" loading="{{cancelling}}" disabled="{{cancelling || paying}}" bindtap="cancelOrder">取消订单</button><button wx:if="{{order.status === 'CANCELLED' && order.cancelReason}}" class="reorder-button" loading="{{reordering}}" disabled="{{reordering}}" bindtap="reorder">重新下单</button></view>
+  <view wx:if="{{order.supportHistory.length}}" class="card support-records"><view class="section-title">售后与取消记录</view><view wx:for="{{order.supportHistory}}" wx:key="id" class="support-record"><view>{{item.label}}</view><view class="muted">{{item.reason}}</view><view wx:if="{{item.response}}" class="work-hint">{{item.response}}</view></view></view>
+  <view wx:for="{{order.workOrders}}" wx:for-item="work" wx:key="id" class="card fulfillment-card">
+    <view class="section-title">{{order.workOrders.length > 1 ? work.serviceTitle : '本次服务记录'}}</view><view wx:if="{{order.workOrders.length > 1}}" class="work-hint">{{work.currentStageLabel}} · {{work.assigneeName ? '上门时间' : '期望时间'}} {{work.appointmentText}}</view><view wx:if="{{work.scheduleChanged && work.presentation.priority < 3 && work.status !== 'CANCELLED'}}" class="work-hint">{{work.appointmentChangeNote || (work.assigneeName ? '安排有更新，请以当前上门时间为准。' : '安排有更新，新的上门时间待确认。')}}</view><view class="work-hint">{{work.visitRound > 1 ? '第' + work.visitRound + '次上门 · ' : ''}}{{work.assigneeName ? '服务师傅：' + work.assigneeName : '正在安排服务师傅'}}</view><view wx:if="{{work.presentation.issue}}" class="issue-note">{{work.presentation.hint}}</view><view wx:if="{{work.completionSummary}}" class="completion-summary">{{work.completionSummary}}</view>
+    <view wx:if="{{work.currentEvidence.length}}" class="evidence"><view wx:for="{{work.currentEvidence}}" wx:key="id" class="evidence-item" data-work-id="{{work.id}}" data-id="{{item.id}}" bindtap="previewEvidence"><text>{{item.stage === 'BEFORE' ? '服务前' : item.stage === 'AFTER' ? '服务后' : '服务记录'}}{{item.itemName ? ' · ' + item.itemName : ''}}</text><view wx:if="{{item.loading}}" class="photo-retry">照片加载中…</view><view wx:elif="{{item.failed}}" class="photo-retry">照片加载失败，点击重试</view><video wx:elif="{{item.mediaType === 'VIDEO'}}" src="{{item.url}}" controls/><image wx:else src="{{item.url}}" mode="aspectFill"/></view></view>
+    <view wx:if="{{work.presentation.needsAcceptance && work.acceptanceDueText}}" class="work-hint">请于 {{work.acceptanceDueText}} 前确认或反馈，逾期将自动确认。</view>
+    <view wx:if="{{work.presentation.needsAcceptance}}" class="actions"><button type="primary" loading="{{acceptingWorkOrderId === work.id}}" disabled="{{!!acceptingWorkOrderId}}" data-work-id="{{work.id}}" data-decision="ACCEPT" bindtap="acceptance">确认完成</button><button disabled="{{!!acceptingWorkOrderId}}" data-work-id="{{work.id}}" data-decision="REJECT" bindtap="acceptance">反馈问题</button></view>
+    <button wx:if="{{!work.rated && work.presentation.finished}}" class="rating-entry" data-work-id="{{work.id}}" bindtap="rating">评价服务</button><view wx:elif="{{work.rated}}" class="rated-label">已评价 · 感谢您的反馈</view>
+    <button wx:if="{{work.presentation.finished && !work.pendingSupport}}" class="fold-button" data-work-id="{{work.id}}" bindtap="submitSupport" disabled="{{supportBusy}}">服务有问题</button><view wx:if="{{work.pendingSupport}}" class="work-hint">服务问题已提交，等待处理。</view>
+    <button wx:if="{{work.historyVisits.length}}" class="fold-button" bindtap="toggleHistory">{{showHistory ? '收起' : '查看'}}上次服务记录</button><block wx:if="{{showHistory}}"><view wx:for="{{work.historyVisits}}" wx:for-item="visit" wx:key="round" class="visit-record"><view class="visit-title">第{{visit.round}}次上门 · {{visit.workerName}}</view><view class="muted">{{visit.appointmentText}}</view><view class="work-hint">{{visit.summary}}</view><view class="evidence"><view wx:for="{{visit.evidence}}" wx:key="id" class="evidence-item" data-work-id="{{work.id}}" data-id="{{item.id}}" bindtap="previewEvidence"><text>{{item.stage === 'BEFORE' ? '服务前' : '服务后'}}</text><view wx:if="{{item.loading}}" class="photo-retry">照片加载中…</view><view wx:elif="{{item.failed}}" class="photo-retry">点击重试</view><video wx:elif="{{item.mediaType === 'VIDEO'}}" src="{{item.url}}" controls/><image wx:else src="{{item.url}}" mode="aspectFill"/></view></view></view></block>
+  </view>
   <view class="card demand-card"><view class="demand-head"><text class="section-title">备注</text><button wx:if="{{demand.editable || demandLoadError}}" class="edit-demand" bindtap="openDemand" loading="{{demandLoading}}">{{demandLoadError ? '重新加载' : '补充／修改备注'}}</button></view>
     <view wx:if="{{demandLoadError}}" class="muted">{{demandLoadError}}</view>
     <block wx:else><view wx:for="{{demand.items}}" wx:key="itemId" class="demand-summary"><view wx:if="{{demand.items.length > 1}}" class="demand-name">{{item.name}}</view><text class="demand-text">{{item.demandDescription || (item.demandMedia.length ? '' : '暂无备注')}} </text><view class="demand-files"><view wx:for="{{item.demandMedia}}" wx:for-item="media" wx:key="id" data-item="{{item.itemId}}" data-media="{{media.id}}" bindtap="previewDemand">{{media.mediaType === 'VIDEO' ? '▶ 视频' : '查看图片'}}</view></view></view><view wx:if="{{demand.editable}}" class="muted">可补充现场情况或图片</view></block>
   </view>
 
+<view class="card compact-details"><button class="fold-button" bindtap="toggleOrderDetails">{{showOrderDetails ? '收起' : '查看'}}订单明细与服务记录</button><block wx:if="{{showOrderDetails}}"><view class="info-row"><text class="info-label">订单号</text><text class="info-value">{{order.orderNo}}</text></view><view class="info-row"><text class="info-label">订单金额</text><text class="info-value">¥{{order.totalAmountText}}</text></view><view class="info-row"><text class="info-label">付款状态</text><text class="info-value">{{paymentLabel}}</text></view><view class="info-row"><text class="info-label">下单时间</text><text class="info-value">{{order.createdAtText}}</text></view>
   <view class="card" wx:for="{{order.items}}" wx:key="id"><view class="section-title">{{item.name}} × {{item.quantity}}{{item.unit}}</view><view class="muted">{{item.demandDescription}}</view><service-content description="{{item.serviceDescription}}" notice="{{item.serviceNotice}}"/></view>
-  <view wx:for="{{order.workOrders}}" wx:key="id" class="card fulfillment-card">
-    <view class="section-header"><text class="section-title">履约详情</text><text class="work-order-no">{{item.workOrderNo}}</text></view>
-    <view class="steps">
-      <view wx:for="{{item.flowSteps}}" wx:for-item="step" wx:key="key" class="step {{step.state}}">
-        <view class="step-track"><view class="step-dot"><text>{{step.index}}</text></view><view wx:if="{{!step.last}}" class="step-line"></view></view>
-        <text class="step-label">{{step.label}}</text>
-      </view>
-    </view>
-
-    <view class="timeline">
-      <view wx:for="{{item.timelineSteps}}" wx:for-item="step" wx:key="key" class="timeline-item {{step.state}}">
-        <view class="timeline-axis"><view class="timeline-dot"></view><view wx:if="{{!step.last}}" class="timeline-line"></view></view>
-        <view class="timeline-content">
-          <view class="timeline-head"><text class="timeline-title">{{step.label}}</text><text wx:if="{{step.timeText}}" class="timeline-time">{{step.timeText}}</text></view>
-          <view class="timeline-description">{{step.description}}</view>
-        </view>
-      </view>
-    </view>
-
-    <view wx:if="{{item.assigneeName || item.appointmentText}}" class="service-info">
-      <view wx:if="{{item.assigneeName}}" class="info-row"><text class="info-label">服务师傅</text><text class="info-value">{{item.assigneeName}}</text></view>
-      <view wx:if="{{item.appointmentText}}" class="info-row"><text class="info-label">预约时间</text><text class="info-value">{{item.appointmentText}}</text></view>
-    </view>
-    <view wx:if="{{item.completionSummary}}" class="completion-summary">服务说明：{{item.completionSummary}}</view>
-    <view class="evidence"><view wx:for="{{item.evidence}}" wx:key="id" class="evidence-item"><text>{{item.label}}</text><image src="{{item.url}}" mode="aspectFill" /></view></view>
-    <view wx:if="{{(item.status === 'WAITING_ACCEPTANCE' || item.status === 'WAITING_QA_AUDIT' || item.status === 'WAITING_DIRECTOR_AUDIT') && (!item.customerAcceptanceStatus || item.customerAcceptanceStatus === 'PENDING')}}" class="actions"><button size="mini" type="primary" loading="{{acceptingWorkOrderId === item.id}}" disabled="{{acceptingWorkOrderId === item.id}}" data-work-id="{{item.id}}" data-decision="ACCEPT" bindtap="acceptance">确认完成</button><button size="mini" loading="{{acceptingWorkOrderId === item.id}}" disabled="{{acceptingWorkOrderId === item.id}}" data-work-id="{{item.id}}" data-decision="REJECT" bindtap="acceptance">需要返工</button></view>
-    <button wx:if="{{item.status === 'FINISHED' || item.status === 'FINISHED_WITH_REVIEW_EXCEPTION'}}" size="mini" data-work-id="{{item.id}}" bindtap="rating">评价服务</button>
-  </view>
+<view wx:for="{{order.workOrders}}" wx:key="id"><view wx:for="{{item.timelineSteps}}" wx:for-item="step" wx:key="key" class="timeline-item"><view class="timeline-content"><view class="timeline-head"><text class="timeline-title">{{step.label}}</text><text class="timeline-time">{{step.timeText}}</text></view><view class="timeline-description">{{step.description}}</view></view></view></view></block></view>
+  </block>
 </view>
 <view wx:if="{{!loading && !order}}" class="empty">订单不存在或暂时无法加载</view>
 </block><view wx:else style="padding:40rpx;text-align:center;color:#888">正在校验登录状态，请保持网络连接</view>
+<view wx:if="{{ratingWorkId}}" class="rating-mask" bindtap="closeRating"></view><view wx:if="{{ratingWorkId}}" class="rating-sheet"><view class="rating-head"><text class="section-title">评价本次服务</text><button class="fold-button" disabled="{{ratingBusy}}" bindtap="closeRating">关闭</button></view><view class="rating-stars"><button wx:for="{{starOptions}}" wx:key="*this" class="star {{ratingStars >= item ? 'selected' : ''}}" aria-label="{{item}}星" data-stars="{{item}}" disabled="{{ratingBusy}}" bindtap="selectRating">★</button></view><view class="rating-prompt">{{ratingStars ? ratingStars + '星' : '请点亮星星，为本次服务评分'}}</view><textarea value="{{ratingContent}}" bindinput="inputRating" disabled="{{ratingBusy}}" maxlength="500" placeholder="说说您的服务体验（选填）"/><view wx:if="{{ratingError}}" class="rating-error">{{ratingError}}</view><button type="primary" loading="{{ratingBusy}}" disabled="{{ratingBusy || !ratingStars}}" bindtap="submitRating">提交评价</button></view>
 <demand-editor open="{{showDemandEditor && (sessionReady || demandUploading)}}" items="{{editorItems}}" saving="{{demandSaving}}" error="{{demandSaveError}}" conflict="{{demandConflict}}" previous-items="{{previousDemand}}" bind:change="demandChange" bind:busy="demandBusy" bind:close="closeDemand" bind:save="saveOrderDemand" bind:refresh="refreshDemand"/>

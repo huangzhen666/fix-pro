@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/fixpro/server/internal/cart"
 	"github.com/fixpro/server/internal/catalog"
+	"github.com/fixpro/server/internal/platform/appointment"
 	"github.com/fixpro/server/internal/platform/auth"
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
@@ -75,6 +77,45 @@ func TestDirectOrderAndCartIsolation(t *testing.T) {
 	if err != nil || replay.ID != result.ID {
 		t.Fatalf("idempotent replay: %+v %v", replay, err)
 	}
+	t.Run("per-service booking cap serializes concurrent checkout", func(t *testing.T) {
+		if _, e := db.Exec(`UPDATE service_sku SET online_slot_limit=1 WHERE id=$1`, sku); e != nil {
+			t.Fatal(e)
+		}
+		defer db.Exec(`UPDATE service_sku SET online_slot_limit=0 WHERE id=$1`, sku)
+		capped := write
+		capped.AppointmentDate = time.Now().In(appointment.Location).AddDate(0, 0, 3).Format("2006-01-02")
+		var jobs sync.WaitGroup
+		results := make(chan error, 2)
+		for n := range 2 {
+			jobs.Add(1)
+			go func() {
+				defer jobs.Done()
+				_, e := service.Create(ctx, p, fmt.Sprintf("booking-cap-%s-%d", stamp, n), capped)
+				results <- e
+			}()
+		}
+		jobs.Wait()
+		close(results)
+		successes, full := 0, 0
+		for e := range results {
+			if e == nil {
+				successes++
+			} else if strings.Contains(e.Error(), "BOOKING_SLOT_FULL") {
+				full++
+			} else {
+				t.Fatal(e)
+			}
+		}
+		if successes != 1 || full != 1 {
+			t.Fatalf("want one confirmed slot and one full response, got %d and %d", successes, full)
+		}
+		day, _ := time.ParseInLocation("2006-01-02", capped.AppointmentDate, appointment.Location)
+		slots, e := service.fullSlots(ctx, db, p.OrgID, day, []int64{sku})
+		if e != nil || len(slots) != 1 || slots[0] != capped.AppointmentSlot {
+			t.Fatalf("full slots %v, %v", slots, e)
+		}
+	})
+
 	carts := cart.New(db)
 	before, err := carts.Add(ctx, p, sku, 5)
 	if err != nil {
@@ -123,7 +164,7 @@ func TestDirectOrderAndCartIsolation(t *testing.T) {
 }
 
 func TestDirectOrderRejectsInvalidParameters(t *testing.T) {
-	base := Write{ContactName: "测试客户", ContactMobile: "13800138000", ServiceAddress: "汉川市测试路6号楼203室", AppointmentDate: time.Now().AddDate(0, 0, 1).Format("2006-01-02"), AppointmentSlot: "08:00"}
+	base := Write{ContactName: "测试客户", ContactMobile: "13800138000", ServiceAddress: "汉川市测试路6号楼203室", AppointmentDate: time.Now().In(appointment.Location).AddDate(0, 0, 1).Format("2006-01-02"), AppointmentSlot: "08:00"}
 	for _, item := range []DirectItem{{SKUID: "1", SKUVersion: 1, Quantity: 0}, {SKUID: "1", SKUVersion: 1, Quantity: 10000}, {SKUID: "bad", SKUVersion: 1, Quantity: 1}, {SKUID: "1", SKUVersion: 0, Quantity: 1}} {
 		w := base
 		w.DirectItem = &item

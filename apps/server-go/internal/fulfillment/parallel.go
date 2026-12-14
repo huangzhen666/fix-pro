@@ -63,13 +63,16 @@ func (s *Service) InternalReview(ctx context.Context, p auth.Principal, id int64
 	if version != req.Version {
 		return httpx.E("RESOURCE_VERSION_CONFLICT", "工单已被修改", 409)
 	}
+	if status != WorkOrderWaitingQAAudit && status != WorkOrderWaitingDirectorAudit && status != WorkOrderReworkRequired {
+		return httpx.E("WORK_ORDER_STATUS_CONFLICT", "当前工单无需审核", 409)
+	}
 	if level == "QA" && reviewStatus != "PENDING_QA" {
 		return httpx.E("WORK_ORDER_STATUS_CONFLICT", "当前不在初审阶段", 409)
 	}
 	if level == "DIRECTOR" && reviewStatus != "PENDING_DIRECTOR" {
 		return httpx.E("WORK_ORDER_STATUS_CONFLICT", "当前不在总监审核阶段", 409)
 	}
-	if err = tx.QueryRowContext(ctx, `SELECT id FROM completion_submission WHERE org_id=$1 AND work_order_id=$2 ORDER BY attempt_no DESC LIMIT 1`, p.OrgID, id).Scan(&submissionID); err == sql.ErrNoRows {
+	if err = tx.QueryRowContext(ctx, `SELECT id FROM completion_submission WHERE org_id=$1 AND work_order_id=$2 AND visit_round=(SELECT visit_round FROM work_order WHERE org_id=$1 AND id=$2) ORDER BY attempt_no DESC LIMIT 1`, p.OrgID, id).Scan(&submissionID); err == sql.ErrNoRows {
 		return httpx.E("COMPLETION_SUBMISSION_NOT_FOUND", "未找到完工提交记录，请让师傅重新提交完工", 409)
 	} else if err != nil {
 		return err
@@ -97,6 +100,11 @@ func (s *Service) InternalReview(ctx context.Context, p auth.Principal, id int64
 			nextStatus = WorkOrderWaitingAcceptance
 		}
 	}
+	// A pending customer issue remains actionable even when internal review advances.
+	if customerAcceptanceStatus == "REJECTED" && req.Decision == "APPROVE" {
+		nextStatus, nextClosure, nextVisit = WorkOrderReworkRequired, "SECOND_VISIT_PENDING", "SECOND_VISIT_PENDING"
+		finished = false
+	}
 	if req.Decision == "REJECT" {
 		nextReview = "REJECTED"
 		nextStatus = WorkOrderWaitingCustomerService
@@ -106,7 +114,7 @@ func (s *Service) InternalReview(ctx context.Context, p auth.Principal, id int64
 	if _, err = tx.ExecContext(ctx, `INSERT INTO internal_review(org_id,work_order_id,submission_id,level,decision,reviewer_id,note) VALUES($1,$2,$3,$4,$5,$6,NULLIF($7,''))`, p.OrgID, id, submissionID, level, req.Decision, p.SubjectID, strings.TrimSpace(req.Note)); err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE work_order SET status=$1,internal_review_status=$2,closure_status=$3,visit_status=$4,completion_outcome=NULLIF($5,''),review_note=NULLIF($6,''),reviewed_at=CURRENT_TIMESTAMP(3),closed_at=CASE WHEN $7::boolean THEN CURRENT_TIMESTAMP(3) ELSE closed_at END,finished_at=CASE WHEN $7::boolean THEN CURRENT_TIMESTAMP(3) ELSE finished_at END,version=version+1 WHERE org_id=$8 AND id=$9 AND version=$10`, nextStatus, nextReview, nextClosure, nextVisit, nextOutcome, strings.TrimSpace(req.Note), finished, p.OrgID, id, req.Version); err != nil {
+	if _, err = tx.ExecContext(ctx, `UPDATE work_order SET status=$1,internal_review_status=$2,closure_status=$3,visit_status=$4,completion_outcome=CASE WHEN $7::boolean AND visit_round>1 THEN 'SECOND_VISIT_COMPLETED' ELSE NULLIF($5,'') END,review_note=CASE WHEN customer_acceptance_status='REJECTED' THEN review_note ELSE NULLIF($6,'') END,reviewed_at=CURRENT_TIMESTAMP(3),closed_at=CASE WHEN $7::boolean THEN CURRENT_TIMESTAMP(3) ELSE closed_at END,finished_at=CASE WHEN $7::boolean THEN CURRENT_TIMESTAMP(3) ELSE finished_at END,version=version+1 WHERE org_id=$8 AND id=$9 AND version=$10`, nextStatus, nextReview, nextClosure, nextVisit, nextOutcome, strings.TrimSpace(req.Note), finished, p.OrgID, id, req.Version); err != nil {
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO work_order_status_history(org_id,work_order_id,from_status,to_status,event_code,operator_type,operator_id,operator_name,reason) VALUES($1,$2,$3,$4,$5,'ADMIN',$6,$7,NULLIF($8,''))`, p.OrgID, id, status, nextStatus, event, p.SubjectID, p.Name, strings.TrimSpace(req.Note)); err != nil {
@@ -134,7 +142,7 @@ func (s *Service) SubmitRating(ctx context.Context, p auth.Principal, id int64, 
 	}
 	defer tx.Rollback()
 	var eligible bool
-	err = tx.QueryRowContext(ctx, `SELECT w.customer_acceptance_status IN ('MANUAL_ACCEPTED','AUTO_ACCEPTED') FROM work_order w JOIN customer_order o ON o.org_id=w.org_id AND o.id=w.order_id WHERE w.org_id=$1 AND w.id=$2 AND o.customer_id=$3 FOR UPDATE OF w`, p.OrgID, id, p.SubjectID).Scan(&eligible)
+	err = tx.QueryRowContext(ctx, `SELECT (w.customer_acceptance_status IN ('MANUAL_ACCEPTED','AUTO_ACCEPTED') OR w.status='FINISHED_WITH_REVIEW_EXCEPTION') FROM work_order w JOIN customer_order o ON o.org_id=w.org_id AND o.id=w.order_id WHERE w.org_id=$1 AND w.id=$2 AND o.customer_id=$3 FOR UPDATE OF w`, p.OrgID, id, p.SubjectID).Scan(&eligible)
 	if err == sql.ErrNoRows {
 		return httpx.E("WORK_ORDER_NOT_FOUND", "工单不存在", 404)
 	}
@@ -161,8 +169,11 @@ func (s *Service) CustomerServiceConfirmation(ctx context.Context, p auth.Princi
 	if p.Role != "ADMIN" {
 		return httpx.E("FORBIDDEN", "无权处理客服确认", 403)
 	}
-	if req.Decision != "SECOND_VISIT_REQUIRED" && req.Decision != "NO_SECOND_VISIT" {
+	if req.Decision != "SECOND_VISIT_REQUIRED" && req.Decision != "NO_SECOND_VISIT" && req.Decision != "SUPPLEMENT_REQUIRED" {
 		return httpx.E("VALIDATION_ERROR", "客服决定不合法", 400)
+	}
+	if strings.TrimSpace(req.Note) == "" || len([]rune(req.Note)) > 1000 {
+		return httpx.E("REASON_REQUIRED", "请填写沟通结果及处理依据（最多1000字）", 400)
 	}
 	tx, err := database.BeginTx(ctx, s.db)
 	if err != nil {
@@ -190,14 +201,17 @@ func (s *Service) CustomerServiceConfirmation(ctx context.Context, p auth.Princi
 	if req.Decision == "SECOND_VISIT_REQUIRED" {
 		nextStatus = WorkOrderSecondVisitPending
 		closure = "SECOND_VISIT_PENDING"
-		outcome = "SECOND_VISIT_COMPLETED"
+		outcome = ""
 		event = "CUSTOMER_SERVICE_SECOND_VISIT_REQUIRED"
+	}
+	if req.Decision == "SUPPLEMENT_REQUIRED" {
+		nextStatus, closure, outcome, event = WorkOrderInService, "OPEN", "", "CUSTOMER_SERVICE_SUPPLEMENT_REQUIRED"
 	}
 	var confirmationID int64
 	if err = tx.QueryRowContext(ctx, `INSERT INTO customer_service_confirmation(org_id,work_order_id,decision,note,operator_id) VALUES($1,$2,$3,NULLIF($4,''),$5) RETURNING id`, p.OrgID, id, req.Decision, strings.TrimSpace(req.Note), p.SubjectID).Scan(&confirmationID); err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE work_order SET status=$1,closure_status=$2,completion_outcome=$3,customer_service_confirmation_id=$4,closed_at=CASE WHEN $2 LIKE 'FINISHED%' THEN CURRENT_TIMESTAMP(3) ELSE closed_at END,finished_at=CASE WHEN $2 LIKE 'FINISHED%' THEN CURRENT_TIMESTAMP(3) ELSE finished_at END,version=version+1 WHERE org_id=$5 AND id=$6 AND version=$7`, nextStatus, closure, outcome, confirmationID, p.OrgID, id, req.Version); err != nil {
+	if _, err = tx.ExecContext(ctx, `UPDATE work_order SET status=$1,closure_status=$2,completion_outcome=NULLIF($3,''),auto_accept_due_at=NULL,review_note=$9,customer_service_confirmation_id=$4,closed_at=CASE WHEN $8::boolean THEN CURRENT_TIMESTAMP(3) ELSE closed_at END,finished_at=CASE WHEN $8::boolean THEN CURRENT_TIMESTAMP(3) ELSE finished_at END,version=version+1 WHERE org_id=$5 AND id=$6 AND version=$7`, nextStatus, closure, outcome, confirmationID, p.OrgID, id, req.Version, strings.HasPrefix(closure, "FINISHED"), strings.TrimSpace(req.Note)); err != nil {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO work_order_event(org_id,work_order_id,event_code,operator_type,operator_id,note) VALUES($1,$2,$3,'ADMIN',$4,NULLIF($5,''))`, p.OrgID, id, event, p.SubjectID, strings.TrimSpace(req.Note))
@@ -258,7 +272,7 @@ type autoAcceptCandidate struct {
 // AutoAcceptDue marks untouched customer acceptances as system accepted.
 // A version-guarded update ensures only one concurrent worker records the transition.
 func (s *Service) AutoAcceptDue(ctx context.Context) error {
-	rows, err := s.db.QueryContext(ctx, `SELECT w.id,w.org_id,o.customer_id,w.order_id,w.status,w.internal_review_status,w.closure_status,w.visit_status,COALESCE(w.completion_outcome,''),w.version FROM work_order w JOIN completion_submission cs ON cs.org_id=w.org_id AND cs.work_order_id=w.id JOIN customer_order o ON o.org_id=w.org_id AND o.id=w.order_id WHERE w.customer_acceptance_status='PENDING' AND w.auto_accept_due_at IS NOT NULL AND w.auto_accept_due_at<=CURRENT_TIMESTAMP(3) AND w.closure_status='OPEN'`)
+	rows, err := s.db.QueryContext(ctx, `SELECT w.id,w.org_id,o.customer_id,w.order_id,w.status,w.internal_review_status,w.closure_status,w.visit_status,COALESCE(w.completion_outcome,''),w.version FROM work_order w JOIN completion_submission cs ON cs.org_id=w.org_id AND cs.work_order_id=w.id AND cs.visit_round=w.visit_round AND cs.attempt_no=(SELECT MAX(latest.attempt_no) FROM completion_submission latest WHERE latest.org_id=w.org_id AND latest.work_order_id=w.id AND latest.visit_round=w.visit_round) JOIN customer_order o ON o.org_id=w.org_id AND o.id=w.order_id WHERE w.customer_acceptance_status='PENDING' AND w.auto_accept_due_at IS NOT NULL AND w.auto_accept_due_at<=CURRENT_TIMESTAMP(3) AND w.closure_status='OPEN'`)
 	if err != nil {
 		return err
 	}
@@ -294,7 +308,7 @@ func (s *Service) autoAcceptDueCandidate(ctx context.Context, candidate autoAcce
 	defer tx.Rollback()
 
 	var submissionID int64
-	if err = tx.QueryRowContext(ctx, `SELECT id FROM completion_submission WHERE org_id=$1 AND work_order_id=$2 ORDER BY attempt_no DESC LIMIT 1`, candidate.orgID, candidate.id).Scan(&submissionID); err != nil {
+	if err = tx.QueryRowContext(ctx, `SELECT id FROM completion_submission WHERE org_id=$1 AND work_order_id=$2 AND visit_round=(SELECT visit_round FROM work_order WHERE org_id=$1 AND id=$2) ORDER BY attempt_no DESC LIMIT 1`, candidate.orgID, candidate.id).Scan(&submissionID); err != nil {
 		return err
 	}
 	nextStatus, nextClosure, nextVisit, nextOutcome := candidate.status, candidate.closureStatus, candidate.visitStatus, candidate.completionOutcome
@@ -302,7 +316,7 @@ func (s *Service) autoAcceptDueCandidate(ctx context.Context, candidate autoAcce
 	if candidate.reviewStatus == "APPROVED" {
 		nextStatus, nextClosure, nextVisit, nextOutcome, finished = WorkOrderFinished, "FINISHED", "FINISHED", "NORMAL", true
 	}
-	result, err := tx.ExecContext(ctx, `UPDATE work_order SET status=$1,customer_acceptance_status='AUTO_ACCEPTED',customer_acceptance_source='AUTO',customer_acceptance_at=CURRENT_TIMESTAMP(3),closure_status=$2,visit_status=$3,completion_outcome=NULLIF($4,''),closed_at=CASE WHEN $5::boolean THEN CURRENT_TIMESTAMP(3) ELSE closed_at END,finished_at=CASE WHEN $5::boolean THEN CURRENT_TIMESTAMP(3) ELSE finished_at END,version=version+1 WHERE org_id=$6 AND id=$7 AND version=$8 AND customer_acceptance_status='PENDING'`, nextStatus, nextClosure, nextVisit, nextOutcome, finished, candidate.orgID, candidate.id, candidate.version)
+	result, err := tx.ExecContext(ctx, `UPDATE work_order SET status=$1,customer_acceptance_status='AUTO_ACCEPTED',customer_acceptance_source='AUTO',customer_acceptance_at=CURRENT_TIMESTAMP(3),closure_status=$2,visit_status=$3,completion_outcome=CASE WHEN $5::boolean AND visit_round>1 THEN 'SECOND_VISIT_COMPLETED' ELSE NULLIF($4,'') END,closed_at=CASE WHEN $5::boolean THEN CURRENT_TIMESTAMP(3) ELSE closed_at END,finished_at=CASE WHEN $5::boolean THEN CURRENT_TIMESTAMP(3) ELSE finished_at END,version=version+1 WHERE org_id=$6 AND id=$7 AND version=$8 AND customer_acceptance_status='PENDING'`, nextStatus, nextClosure, nextVisit, nextOutcome, finished, candidate.orgID, candidate.id, candidate.version)
 	if err != nil {
 		return err
 	}
@@ -332,7 +346,7 @@ func (s *Service) autoAcceptDueCandidate(ctx context.Context, candidate autoAcce
 // is in service, it is deliberately left untouched so the worker can complete
 // an overdue visit.
 func (s *Service) AutoRecallUnstartedDue(ctx context.Context) error {
-	rows, err := s.db.QueryContext(ctx, `SELECT id,org_id FROM work_order WHERE status IN ('PENDING_ARRIVAL','ARRIVED')`)
+	rows, err := s.db.QueryContext(ctx, `SELECT id,org_id FROM work_order WHERE status IN ('PENDING_ACCEPT','PENDING_ARRIVAL','ARRIVED')`)
 	if err != nil {
 		return err
 	}
@@ -379,17 +393,17 @@ func (s *Service) autoRecallUnstartedWorkOrder(ctx context.Context, orgID, id in
 	if err != nil {
 		return err
 	}
-	if (status != WorkOrderPendingArrival && status != WorkOrderArrived) || !assignee.Valid || !appointment.Valid || !acceptanceExpired(appointment.Time, slot, time.Now()) {
+	if (status != WorkOrderPendingAccept && status != WorkOrderPendingArrival && status != WorkOrderArrived) || !assignee.Valid || !appointment.Valid || !acceptanceExpired(appointment.Time, slot, time.Now()) {
 		return nil
 	}
 
 	if _, err = tx.ExecContext(ctx, `UPDATE work_order SET status=$1,assignee_id=NULL,version=version+1 WHERE org_id=$2 AND id=$3 AND version=$4`, WorkOrderPendingDispatch, orgID, id, version); err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO work_order_assignment_history(org_id,work_order_id,from_assignee_id,to_assignee_id,from_appointment_at,to_appointment_at,event_code,operator_type,operator_id,operator_name,reason) VALUES($1,$2,$3,NULL,$4,$4,'SYSTEM_RECALLED_NO_SERVICE','SYSTEM',0,'system','预约结束后未开始服务，系统自动收回')`, orgID, id, assignee.Int64, appointment.Time); err != nil {
+	if _, err = tx.ExecContext(ctx, `INSERT INTO work_order_assignment_history(org_id,work_order_id,from_assignee_id,to_assignee_id,from_appointment_at,to_appointment_at,event_code,operator_type,operator_id,operator_name,reason) VALUES($1,$2,$3,NULL,$4,$4,'SYSTEM_RECALLED_NO_SERVICE','SYSTEM',0,'system','预约结束后未接单或未开始服务，系统自动收回')`, orgID, id, assignee.Int64, appointment.Time); err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO work_order_status_history(org_id,work_order_id,from_status,to_status,event_code,operator_type,operator_id,operator_name,reason) VALUES($1,$2,$3,$4,'SYSTEM_RECALLED_NO_SERVICE','SYSTEM',0,'system','预约结束后未开始服务，系统自动收回')`, orgID, id, status, WorkOrderPendingDispatch); err != nil {
+	if _, err = tx.ExecContext(ctx, `INSERT INTO work_order_status_history(org_id,work_order_id,from_status,to_status,event_code,operator_type,operator_id,operator_name,reason) VALUES($1,$2,$3,$4,'SYSTEM_RECALLED_NO_SERVICE','SYSTEM',0,'system','预约结束后未接单或未开始服务，系统自动收回')`, orgID, id, status, WorkOrderPendingDispatch); err != nil {
 		return err
 	}
 	return committed(ctx, tx, "work_order.auto_recalled", orgID, id, 0, status, WorkOrderPendingDispatch)

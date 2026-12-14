@@ -1,9 +1,12 @@
 import { showApiError } from '../../services/request'
 import { phoneLogin, hasSession } from '../../services/session'
 import { registerPrivacyListener, finishPrivacy, queuePrivacy, type PrivacyResolve } from '../../services/privacy'
+import { legalActionsAvailable } from '../../services/legal-config'
+import { openLegalDocument } from '../../services/legal-documents'
 Page({
-  data: { busy: false, error: '', returnUrl: '/pages/profile/index', showPrivacy: false, privacyTitle: '隐私保护指引' },
+  data: { busy: false, error: '', returnUrl: '/pages/profile/index', showPrivacy: false, privacyTitle: '隐私保护指引', termsAccepted: false, legalReady: false },
   onLoad(options) {
+    this.setData({ legalReady: legalActionsAvailable() })
     let target = '/pages/profile/index'
     try { if (options.returnUrl) target = decodeURIComponent(options.returnUrl) } catch { /* keep safe default */ }
     if (/^\/pages\/[a-z/-]+(?:\?[^#]*)?$/.test(target) && !target.startsWith('/pages/login/')) this.setData({ returnUrl: target })
@@ -21,14 +24,24 @@ Page({
     this.setData({ showPrivacy: false, error: '' })
     finishPrivacy(this, false)
   },
-  privacy() { wx.openPrivacyContract?.({ fail: () => wx.showToast({ title: '请在微信后台配置隐私指引', icon: 'none' }) }) },
+  privacy() {
+    if (!this.data.showPrivacy || !wx.openPrivacyContract) { openLegalDocument('privacy'); return }
+    wx.openPrivacyContract({ fail: () => openLegalDocument('privacy') })
+  },
   privacyAgreed() {
     this.setData({ showPrivacy: false, error: '' })
     finishPrivacy(this, true)
   },
-  terms() { wx.showModal({ title: '服务协议', content: '手机号用于注册登录和维修服务联系。下单前请确认服务范围、报价和质保约定；订单记录保留服务信息。若有疑问请通过页面客服入口联系平台。', showCancel: false }) },
+  terms() { openLegalDocument('terms') },
+  acceptTerms(e: WechatMiniprogram.CheckboxGroupChange) {
+    this.setData({ termsAccepted: e.detail.value.includes('terms'), error: '' })
+  },
+  promptTerms() {
+    this.setData({ error: this.data.legalReady ? '请先阅读并勾选同意用户服务协议' : '正式协议暂未公示，请稍后再试' })
+  },
   async login(e: any) {
     if (this.data.busy) return
+    if (!this.data.legalReady || !this.data.termsAccepted) { this.promptTerms(); return }
     if (!e.detail.code) {
       const cancelled = /deny|cancel|privacy permission/i.test(e.detail.errMsg || '')
       this.setData({ error: cancelled ? '' : '未取得手机号授权，请重试' })

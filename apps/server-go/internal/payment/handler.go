@@ -93,14 +93,15 @@ func (h *Handler) Refund(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Amount int64  `json:"amount"`
-		Reason string `json:"reason"`
+		Amount     int64  `json:"amount"`
+		Reason     string `json:"reason"`
+		CloseOrder bool   `json:"closeOrder"`
 	}
 	if e = httpx.DecodeJSON(w, r, &body); e != nil {
 		reply(w, r, nil, e)
 		return
 	}
-	v, e := h.s.Refund(r.Context(), p, id, body.Amount, strings.TrimSpace(body.Reason), r.Header.Get("Idempotency-Key"))
+	v, e := h.s.refund(r.Context(), p, id, body.Amount, strings.TrimSpace(body.Reason), r.Header.Get("Idempotency-Key"), body.CloseOrder)
 	reply(w, r, v, e)
 }
 
@@ -156,4 +157,20 @@ func (h *Handler) Internal(w http.ResponseWriter, r *http.Request) {
 	default:
 		reply(w, r, nil, httpx.E("NOT_FOUND", "接口不存在", 404))
 	}
+}
+
+func (h *Handler) Cancel(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	id, e := orderID(r)
+	if e != nil {
+		reply(w, r, nil, e)
+		return
+	}
+	e = h.s.Cancel(r.Context(), p, id)
+	reply(w, r, map[string]bool{"cancelled": e == nil}, e)
+}
+func (h *Handler) Counts(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.From(r.Context())
+	v, e := h.s.Counts(r.Context(), p)
+	reply(w, r, v, e)
 }

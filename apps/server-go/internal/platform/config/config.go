@@ -12,6 +12,7 @@ import (
 const DefaultAdminPassword = "12345678"
 
 type Config struct {
+	BookingSlotLimit      int
 	Payment               Payment
 	Logging               logging.Config
 	WechatAppID           string
@@ -27,6 +28,7 @@ type Config struct {
 	DBMaxIdle             int
 	MediaDriver           string
 	MediaLocalRoot        string
+	MediaOSS              MediaOSS
 	AdminUsername         string
 	AdminPassword         string
 	AdminBasicCompat      bool
@@ -43,10 +45,15 @@ func Load() (Config, error) {
 		DBDSN:     env("DB_DSN", "postgres://fixpro:fixpro-local@localhost:5433/fix_pro?sslmode=disable&timezone=UTC"),
 		DBMaxOpen: envInt("DB_MAX_OPEN_CONNS", 20), DBMaxIdle: envInt("DB_MAX_IDLE_CONNS", 5),
 		MediaDriver: env("MEDIA_DRIVER", "local"), MediaLocalRoot: env("MEDIA_LOCAL_ROOT", os.TempDir()+"/fixpro-media"),
+		MediaOSS:      LoadMediaOSS(),
 		AdminUsername: env("APP_ADMIN_USERNAME", "admin"), AdminPassword: env("APP_ADMIN_PASSWORD", DefaultAdminPassword),
 		AdminBasicCompat: envBool("APP_ADMIN_BASIC_COMPAT", false), AdminCookieSecure: envBool("APP_ADMIN_COOKIE_SECURE", false),
 		WorkerDevTokenEnabled: envBool("WORKER_DEV_TOKEN_ENABLED", false),
 		CORSAllowedOrigins:    split(env("CORS_ALLOWED_ORIGINS", "http://localhost:5173")), ShutdownTimeout: 15 * time.Second,
+	}
+	c.BookingSlotLimit = envInt("BOOKING_SLOT_LIMIT", 0)
+	if c.BookingSlotLimit < 0 {
+		return Config{}, errors.New("BOOKING_SLOT_LIMIT must be nonnegative")
 	}
 	c.Payment = Payment{MockEnabled: envBool("PAYMENT_MOCK_ENABLED", false), WechatEnabled: envBool("PAYMENT_WECHAT_ENABLED", false), CollectionPaused: envBool("PAYMENT_COLLECTION_PAUSED", false), OrderTTL: 15 * time.Minute, AppID: c.WechatAppID, MerchantID: os.Getenv("PAYMENT_MERCHANT_ID"), BridgeURL: os.Getenv("PAYMENT_BRIDGE_URL"), BridgeSecret: os.Getenv("PAYMENT_BRIDGE_SECRET"), TicketSecret: os.Getenv("PAYMENT_TICKET_SECRET"), CloudEnv: os.Getenv("PAYMENT_CLOUD_ENV"), CloudFunction: os.Getenv("PAYMENT_CLOUD_FUNCTION")}
 	if v := os.Getenv("PAYMENT_ORDER_TTL"); v != "" {
@@ -97,8 +104,14 @@ func Load() (Config, error) {
 			return Config{}, errors.New("production admin session cookie must be Secure")
 		}
 	}
-	if c.MediaDriver != "local" && c.MediaDriver != "s3" {
-		return Config{}, errors.New("MEDIA_DRIVER must be local or s3")
+	switch c.MediaDriver {
+	case "local":
+	case "oss":
+		if err := c.MediaOSS.Validate(); err != nil {
+			return Config{}, err
+		}
+	default:
+		return Config{}, errors.New("MEDIA_DRIVER must be local or oss")
 	}
 	return c, nil
 }

@@ -1,0 +1,17 @@
+<view class="legal">
+  <view class="legal-header">
+    <view class="legal-title">{{document.title}}</view>
+    <view class="legal-meta" wx:if="{{!isDraft}}">版本 {{document.version}} · 生效日期 {{document.effectiveDate}}</view>
+    <view wx:else class="legal-draft"><text wx:if="{{document.version}}">版本 {{document.version}} · </text>审阅稿 · 待核定并公示</view>
+    <view class="legal-actions">
+      <button size="mini" bindtap="copyDocument">复制全文</button>
+      <button wx:if="{{contactPhone}}" size="mini" bindtap="callContact">{{contactLabel}}</button>
+    </view>
+  </view>
+  <view class="legal-section {{section.important ? 'legal-important' : ''}}" wx:for="{{document.sections}}" wx:for-item="section" wx:key="title">
+    <view class="legal-section-title">{{section.title}}</view>
+    <view wx:for="{{section.paragraphs}}" wx:for-item="paragraph" wx:key="*this" class="legal-paragraph">
+      <text user-select>{{paragraph}}</text>
+    </view>
+  </view>
+</view>

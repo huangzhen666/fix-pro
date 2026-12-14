@@ -2,6 +2,7 @@ import { showApiError } from '../../services/request'
 import { protectedPage } from '../../services/guard'
 import { request, upload, download } from '../../services/request'
 import { updateCustomer, rememberFile, sessionEpoch, type CustomerProfile } from '../../services/session'
+import { prepareMediaUpload } from '../../services/upload-media'
 protectedPage({
   data: { displayName: '', mobileMasked: '', avatarPath: '', avatarMediaId: null as string | null, version: 0, changed: false, saving: false, error: '', newAvatar: '' },
   async onLoad() { await this.reload() },
@@ -28,7 +29,11 @@ protectedPage({
     try {
       let avatarMediaId = this.data.avatarMediaId
       if (this.data.newAvatar) {
-        const uploaded = await upload<{ mediaId: string }>('/api/v1/mini/media/avatar', this.data.newAvatar)
+        const path = await prepareMediaUpload(this.data.newAvatar, 'avatar')
+        if (epoch !== sessionEpoch()) return
+        if (path !== this.data.newAvatar) rememberFile(path)
+        const uploaded = await upload<{ mediaId: string }>('/api/v1/mini/media/avatar', path)
+        if (epoch !== sessionEpoch()) return
         avatarMediaId = uploaded.mediaId
         this.setData({ avatarMediaId, newAvatar: '' })
       }

@@ -47,6 +47,33 @@ components:
       schema:
         type: string
   schemas:
+    DashboardDay:
+      type: object
+      description: Beijing calendar day; all monetary values are integer CNY cents.
+      required: [date, orders, orderAmount, paidAmount, refundAmount, newCustomers]
+      properties:
+        date: {type: string, format: date}
+        orders: {type: integer}
+        orderAmount: {type: integer, description: All order amounts including cancelled and unpaid orders.}
+        paidAmount: {type: integer, description: Successful WECHAT payments by paid_at; excludes MOCK.}
+        refundAmount: {type: integer, description: Successful WECHAT refunds by completed_at; excludes MOCK.}
+        newCustomers: {type: integer, description: Customers registered via WECHAT_MINI.}
+    DashboardOverview:
+      type: object
+      required: [asOf, timezone, today, pending, trend]
+      properties:
+        asOf: {type: string, format: date-time}
+        timezone: {type: string, const: Asia/Shanghai}
+        today: {$ref: '#/components/schemas/DashboardDay'}
+        pending:
+          type: object
+          description: Current work-order status counts; ORDER_PENDING_CONFIRMATION includes unpaid orders. Omitted statuses mean zero.
+          additionalProperties: {type: integer}
+        trend:
+          type: array
+          minItems: 7
+          maxItems: 7
+          items: {$ref: '#/components/schemas/DashboardDay'}
     ApiResponse:
       type: object
       required:
@@ -351,6 +378,26 @@ components:
           items:
             "$ref": "#/components/schemas/FieldIssue"
 paths:
+  "/api/v1/admin/dashboard":
+    get:
+      security:
+      - adminSession: []
+      description: Requires dashboard.view. Aggregated current-organization data from the authenticated session; no organization override. Seven Beijing calendar days including today. No customer contact details. Monetary values are CNY cents; WECHAT successes only, excluding MOCK. Read-only consistent snapshot with Cache-Control no-store.
+      responses:
+        '200':
+          description: Current operating metrics and seven-day daily totals
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/ApiResponse'
+                - type: object
+                  properties:
+                    data: {$ref: '#/components/schemas/DashboardOverview'}
+        '401':
+          description: Admin session required
+        '403':
+          description: dashboard.view permission required
   "/api/v1/admin/auth/login":
     post:
       responses:
@@ -544,6 +591,8 @@ paths:
       responses:
         '200':
           description: SKU image uploaded
+        '413':
+          description: Image exceeds 3 MB
   "/api/v1/mini/cart":
     get:
       security:
@@ -594,6 +643,102 @@ paths:
         '200':
           description: Customer demand evidence uploaded; max 6 images and 2 videos
             per order item; scope is unchanged.
+        '413':
+          description: Image exceeds 3 MB or video exceeds 20 MB
+  "/api/v1/mini/orders/counts":
+    get:
+      security:
+      - miniBearer: []
+      description: 客户本人所有订单的实时状态数量，不受分页或是否浏览过列表影响。查询前由服务端取消到期未付款订单。
+      responses:
+        '200':
+          description: pendingPayment / pendingService / inService / pendingRating / returned counts
+        '401':
+          description: Customer login required
+  "/api/v1/mini/orders/{id}/support":
+    post:
+      security: [{miniBearer: []}]
+      parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+      description: 已付款且未开工可申请取消。已结束的服务可按工单提交售后。同类未处理申请不会重复创建。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, reason]
+              properties:
+                kind: {type: string, enum: [CANCEL, AFTER_SALE]}
+                workOrderId: {type: string, description: 售后对应的工单编号}
+                reason: {type: string, maxLength: 512}
+      responses:
+        '200': {description: 申请已提交}
+        '409': {description: 当前订单或工单状态不允许申请}
+  "/api/v1/admin/orders/{id}/support":
+    parameters:
+    - {name: id, in: path, required: true, schema: {type: string}}
+    get:
+      security: [{adminSession: []}]
+      description: order.view。返回取消申请和售后处理记录。
+      responses:
+        '200': {description: 处理记录列表}
+    post:
+      security: [{adminSession: []}]
+      description: fulfillment.customer_service。拒绝取消申请、登记售后处理结果或转为再次上门。批准取消并退款由退款接口处理。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [requestId, decision, reason]
+              properties:
+                requestId: {type: string}
+                decision: {type: string, enum: [REJECT, RESOLVE, FOLLOWUP]}
+                reason: {type: string, maxLength: 512}
+      responses:
+        '200': {description: 已保存处理结果}
+        '409': {description: 申请已处理或工单状态已改变}
+  "/api/v1/admin/orders/{id}/refunds":
+    post:
+      security: [{adminSession: []}]
+      parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+      - {name: Idempotency-Key, in: header, required: true, schema: {type: string, maxLength: 128}}
+      description: payment.refund。closeOrder 为 true 时退还全部剩余实付，并在退款受理事务中终止未开始的履约。真实资金状态以渠道回调或查单为准。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amount, reason]
+              properties:
+                amount: {type: integer, minimum: 1, description: 分}
+                reason: {type: string, maxLength: 512}
+                closeOrder: {type: boolean, default: false}
+      responses:
+        '200': {description: 已登记退款}
+        '409': {description: 订单已开工或退款余额发生变化}
+  "/api/v1/mini/orders/{id}/cancel":
+    post:
+      security:
+      - miniBearer: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      description: 仅取消客户本人待确认且实付为零的订单；重复取消幂等。真实渠道交易通过可靠定时任务关单，付款竞态仍保留真实收款事实。
+      responses:
+        '200':
+          description: Order cancelled, including an already-cancelled order
+        '404':
+          description: Order absent or belongs to another customer
+        '409':
+          description: Order paid or already in service
   "/api/v1/mini/orders":
     post:
       security:
@@ -943,6 +1088,27 @@ paths:
     get:
       security:
       - miniBearer: []
+      parameters:
+      - name: status
+        in: query
+        schema:
+          type: string
+        description: Exact status or arrival/review/followup/finished/active group
+      - name: q
+        in: query
+        schema:
+          type: string
+        description: Service, address, customer or work/order number
+      - name: page
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+      - name: pageSize
+        in: query
+        schema:
+          type: integer
+          maximum: 100
       responses:
         '200':
           description: Assigned worker work order page
@@ -1006,6 +1172,8 @@ paths:
       responses:
         '200':
           description: Work order image or video evidence uploaded
+        '413':
+          description: Image exceeds 3 MB or video exceeds 20 MB
   "/api/v1/worker/media/{id}/content":
     get:
       security:
@@ -1023,7 +1191,71 @@ paths:
       - "$ref": "#/components/parameters/Id"
       responses:
         '200':
-          description: Uploaded media bound to evidence stage
+          description: Uploaded media bound idempotently to one of 32 slots per stage; slot 1 before and after are required
+  "/api/v1/worker/work-orders/overview":
+    get:
+      security:
+      - miniBearer: []
+      responses:
+        '200':
+          description: Full assigned-worker status counts and six upcoming active work orders
+  "/api/v1/worker/work-orders/{id}/evidence/{evidenceId}":
+    put:
+      security:
+      - miniBearer: []
+      parameters:
+      - "$ref": "#/components/parameters/Id"
+      - name: evidenceId
+        in: path
+        required: true
+        schema:
+          type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mediaId, previousMediaId, version]
+              properties:
+                mediaId:
+                  type: integer
+                previousMediaId:
+                  type: integer
+                version:
+                  type: integer
+      responses:
+        '200':
+          description: Evidence corrected before review; previous asset retained and audit event recorded
+        '409':
+          description: Read-only work order, stale version, or evidence already corrected
+    delete:
+      security:
+      - miniBearer: []
+      parameters:
+      - "$ref": "#/components/parameters/Id"
+      - name: evidenceId
+        in: path
+        required: true
+        schema:
+          type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [previousMediaId, version]
+              properties:
+                previousMediaId:
+                  type: integer
+                version:
+                  type: integer
+      responses:
+        '200':
+          description: Gallery entry removed before review; source asset and audit trail retained
+        '409':
+          description: Read-only work order, stale version, or evidence already corrected
   "/api/v1/worker/work-orders/{id}/submit-completion":
     post:
       security:
@@ -1150,7 +1382,7 @@ paths:
                 file:
                   type: string
                   format: binary
-                  description: Decodable JPEG/PNG/WebP; maximum 5 MB
+                  description: Decodable JPEG/PNG/WebP; maximum 1 MB
       responses:
         '200':
           description: Private CUSTOMER_AVATAR mediaId
@@ -1158,6 +1390,15 @@ paths:
           description: Avatar too large
         '400':
           description: Invalid image
+  "/api/v1/mini/checkout/availability":
+    get:
+      security: [{miniBearer: []}]
+      parameters:
+      - {name: date, in: query, required: true, schema: {type: string, format: date}}
+      - {name: skus, in: query, schema: {type: string}, description: 以逗号分隔的服务 SKU ID}
+      description: 查询该日期已达到组织或所选服务线上限额的时段。提交订单时服务端重新检查。
+      responses:
+        '200': {description: fullSlots 为已约满的时段数组}
   "/api/v1/mini/checkout/contact":
     get:
       security:
@@ -1313,6 +1554,36 @@ paths:
           application/json:
             schema:
               "$ref": "#/components/schemas/SkuWrite"
+  "/api/v1/admin/catalog/skus/{id}/dispatch-settings":
+    parameters:
+    - {name: id, in: path, required: true, schema: {type: string}}
+    get:
+      security: [{adminSession: []}]
+      description: catalog.sku.view。返回接单上限、已配置技能及可选技能。
+      responses:
+        '200': {description: 接单与派单设置}
+    put:
+      security: [{adminSession: []}]
+      description: catalog.sku.update。保存每个时段的服务订单上限和派单技能。限额为 0 时仅应用组织上限。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [slotLimit, skills]
+              properties:
+                slotLimit: {type: integer, minimum: 0, maximum: 999}
+                skills:
+                  type: array
+                  items:
+                    type: object
+                    required: [id, mandatory]
+                    properties:
+                      id: {type: string}
+                      mandatory: {type: boolean}
+      responses:
+        '200': {description: 已保存设置}
   "/api/v1/admin/catalog/skus/{id}/publish":
     parameters:
     - "$ref": "#/components/parameters/Id"
@@ -1437,3 +1708,50 @@ paths:
       responses:
         '200':
           description: OK
+  /api/v1/admin/work-orders/{id}/followup:
+    parameters:
+    - $ref: '#/components/parameters/Id'
+    post:
+      summary: 安排返工或再次上门
+      description: 仅待返工和待二次上门可操作。使用版本保护并校验师傅状态、技能与时段冲突。开启新上门轮次，保留历史照片，重新收集本次凭证和验收。
+      security:
+      - adminSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [workerId, appointmentAt, appointmentSlot, note, version]
+              properties:
+                workerId: {type: integer, minimum: 1}
+                appointmentAt: {type: string, format: date-time}
+                appointmentSlot: {type: string, enum: ['08:00', '10:00', '12:00', '14:00', '16:00']}
+                note: {type: string, minLength: 1, maxLength: 1000}
+                version: {type: integer, minimum: 0}
+      responses:
+        '200': {description: 已安排，等待师傅接单}
+        '409': {description: 工单状态或版本冲突、师傅不可服务、时段占用}
+  /api/v1/admin/work-orders/{id}/customer-service-confirmation:
+    parameters:
+    - $ref: '#/components/parameters/Id'
+    post:
+      summary: 处理审核驳回问题
+      security:
+      - adminSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [decision, note, version]
+              properties:
+                decision: {type: string, enum: [SUPPLEMENT_REQUIRED, SECOND_VISIT_REQUIRED, NO_SECOND_VISIT]}
+                note: {type: string, minLength: 1, maxLength: 1000}
+                version: {type: integer, minimum: 0}
+      responses:
+        '200': {description: 已记录沟通依据；补充资料回到服务中，再次上门等待安排，无需处理则结束}
+        '409': {description: 工单状态或版本冲突}

@@ -11,16 +11,25 @@
     "navigationBarTitleText": "灵狸护家 · 师傅工作台",
     "navigationBarBackgroundColor": "#ffffff",
     "navigationBarTextStyle": "black",
-    "backgroundColor": "#faf6ef"
+    "backgroundColor": "#F5F7FA"
   },
   "tabBar": {
-    "color": "#667085",
-    "selectedColor": "#873316",
+    "color": "#5F6F84",
+    "selectedColor": "#204F76",
     "backgroundColor": "#ffffff",
     "list": [
-      { "pagePath": "pages/workbench/index", "text": "工作台" },
-      { "pagePath": "pages/work-orders/index", "text": "工单" },
-      { "pagePath": "pages/profile/index", "text": "我的" }
+      {
+        "pagePath": "pages/workbench/index",
+        "text": "工作台"
+      },
+      {
+        "pagePath": "pages/work-orders/index",
+        "text": "工单"
+      },
+      {
+        "pagePath": "pages/profile/index",
+        "text": "我的"
+      }
     ]
   },
   "sitemapLocation": "sitemap.json"

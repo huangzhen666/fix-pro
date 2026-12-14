@@ -62,6 +62,9 @@ func TestAllCustomerRoutesRejectLegacyIdentity(t *testing.T) {
 }
 
 func TestPaymentRoutesAndRefundPermission(t *testing.T) {
+	if got := adminPermission(httptest.NewRequest("GET", "/api/v1/admin/dashboard", nil)); got != "dashboard.view" {
+		t.Fatalf("dashboard permission=%s", got)
+	}
 	if got := adminPermission(httptest.NewRequest("POST", "/api/v1/admin/orders/1/refunds", nil)); got != "payment.refund" {
 		t.Fatalf("refund permission=%s", got)
 	}
@@ -74,11 +77,24 @@ func TestPaymentRoutesAndRefundPermission(t *testing.T) {
 	for _, tc := range []struct {
 		method, path string
 		status       int
-	}{{"GET", "/api/v1/mini/orders/1/payment", 401}, {"POST", "/api/v1/mini/orders/1/payment", 401}, {"POST", "/api/v1/mini/orders/1/payment/mock", 404}, {"POST", "/api/v1/admin/orders/1/refunds", 401}, {"POST", "/api/v1/internal/payment/events", 404}} {
+	}{{"GET", "/api/v1/admin/dashboard", 401}, {"GET", "/api/v1/mini/orders/counts", 401}, {"POST", "/api/v1/mini/orders/1/cancel", 401}, {"GET", "/api/v1/mini/orders/1/payment", 401}, {"POST", "/api/v1/mini/orders/1/payment", 401}, {"POST", "/api/v1/mini/orders/1/payment/mock", 404}, {"POST", "/api/v1/admin/orders/1/refunds", 401}, {"POST", "/api/v1/admin/work-orders/1/followup", 401}, {"POST", "/api/v1/admin/work-orders/1/customer-service-confirmation", 401}, {"POST", "/api/v1/internal/payment/events", 404}} {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest(tc.method, tc.path, nil))
 		if w.Code != tc.status {
 			t.Fatalf("%s %s: %d", tc.method, tc.path, w.Code)
+		}
+	}
+}
+
+func TestFollowupAndReviewPermissions(t *testing.T) {
+	for _, tc := range []struct{ path, permission string }{
+		{"/api/v1/admin/work-orders/1/followup", "fulfillment.dispatch"},
+		{"/api/v1/admin/work-orders/1/customer-service-confirmation", "fulfillment.customer_service"},
+		{"/api/v1/admin/work-orders/1/internal-review?level=QA", "fulfillment.qa_review"},
+		{"/api/v1/admin/work-orders/1/internal-review?level=DIRECTOR", "fulfillment.director_review"},
+	} {
+		if got := adminPermission(httptest.NewRequest("POST", tc.path, nil)); got != tc.permission {
+			t.Fatalf("%s: want %s got %s", tc.path, tc.permission, got)
 		}
 	}
 }
