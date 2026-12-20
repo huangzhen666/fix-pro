@@ -7,7 +7,50 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
+
+func TestIntegrationEnablePhoneLoginPreservesData(t *testing.T) {
+	dsn := os.Getenv("CUSTOMER_ENABLE_LOGIN_TEST_DSN")
+	if dsn == "" {
+		t.Skip("fresh disposable CUSTOMER_ENABLE_LOGIN_TEST_DSN required")
+	}
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx := context.Background()
+	var name string
+	if err := db.QueryRowContext(ctx, `SELECT current_database()`).Scan(&name); err != nil || !strings.HasSuffix(name, "_test") {
+		t.Fatal("disposable test DB required", err)
+	}
+	if err := EnablePhoneLogin(ctx, db, -1); err == nil {
+		t.Fatal("enabled login for an unknown organization")
+	}
+	var orderID int64
+	if err := db.QueryRowContext(ctx, `
+		INSERT INTO customer_order(org_id,order_no,customer_id,contact_name,contact_mobile,service_address,order_type,status,total_amount,paid_amount,item_count)
+		VALUES(1,'KEEP-EXISTING-ORDER',1,'测试','13800138000','测试地址','REPAIR','FULFILLING',1,0,1) RETURNING id
+	`).Scan(&orderID); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := EnablePhoneLogin(ctx, db, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	service := New(db, fakeGateway{}, codecForTest(t), 1, "test-app", time.Hour)
+	if _, err := service.Login(ctx, "13800138002", "new-phone-login"); err != nil {
+		t.Fatal("phone login failed after enabling", err)
+	}
+	var present bool
+	if err := db.QueryRowContext(ctx, `
+		SELECT EXISTS(SELECT 1 FROM customer_order o JOIN customer c ON c.id=o.customer_id WHERE o.id=$1 AND c.id=1)
+	`, orderID).Scan(&present); err != nil || !present {
+		t.Fatal("existing customer or order was removed", err)
+	}
+}
 
 func TestIntegrationCleanupMediaRetry(t *testing.T) {
 	dsn := os.Getenv("CUSTOMER_CLEANUP_TEST_DSN")

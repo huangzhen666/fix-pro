@@ -83,7 +83,7 @@ func NewWithContext(parent context.Context, c config.Config, db *sql.DB, log *za
 		for _, job := range []struct {
 			name string
 			fn   func(context.Context) error
-		}{{"payment_reconcile", paymentService.Reconcile}, {"avatar_cleanup", ms.CollectAvatars}, {"auto_recall", fulService.AutoRecallUnstartedDue}, {"auto_acceptance", fulService.AutoAcceptDue}} {
+		}{{"payment_reconcile", paymentService.Reconcile}, {"avatar_cleanup", ms.CollectAvatars}, {"auto_recall", fulService.AutoRecallUnstartedDue}, {"auto_acceptance", fulService.AutoAcceptDue}, {"evidence_retention", ms.CollectEvidence}} {
 			if parent.Err() != nil {
 				return
 			}

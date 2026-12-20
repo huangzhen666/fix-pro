@@ -245,10 +245,15 @@ func (s *Service) Demand(ctx context.Context, p auth.Principal, item int64, w De
 	if e := s.assert(ctx, p, item); e != nil {
 		return View{}, e
 	}
+	tx, e := database.BeginTx(ctx, s.db)
+	if e != nil {
+		return View{}, e
+	}
+	defer tx.Rollback()
 	images, videos := 0, 0
 	for _, n := range unique {
 		var kind string
-		e := s.db.QueryRowContext(ctx, `SELECT media_type FROM media_asset WHERE id=$1 AND org_id=$2 AND owner_type='CUSTOMER' AND owner_id=$3 AND purpose='DEMAND_EVIDENCE' AND status='READY'`, n, p.OrgID, p.SubjectID).Scan(&kind)
+		e := tx.QueryRowContext(ctx, `SELECT media_type FROM media_asset WHERE id=$1 AND org_id=$2 AND owner_type='CUSTOMER' AND owner_id=$3 AND purpose='DEMAND_EVIDENCE' AND status='READY' FOR SHARE`, n, p.OrgID, p.SubjectID).Scan(&kind)
 		if e == sql.ErrNoRows {
 			return View{}, httpx.E("MEDIA_ACCESS_DENIED", "故障媒体不属于当前客户", 403)
 		}
@@ -264,11 +269,6 @@ func (s *Service) Demand(ctx context.Context, p auth.Principal, item int64, w De
 	if images > 6 || videos > 2 {
 		return View{}, httpx.E("MEDIA_COUNT_EXCEEDED", "最多 6 张图片和 2 个视频", 400)
 	}
-	tx, e := database.BeginTx(ctx, s.db)
-	if e != nil {
-		return View{}, e
-	}
-	defer tx.Rollback()
 	if _, e = tx.ExecContext(ctx, `UPDATE shopping_cart_item SET demand_description=$1 WHERE id=$2 AND org_id=$3`, desc, item, p.OrgID); e != nil {
 		return View{}, e
 	}

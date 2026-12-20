@@ -19,7 +19,7 @@ func run() int {
 	orgID := flag.Int64("org-id", 1, "organization id")
 	username := flag.String("username", "admin", "admin username")
 	displayName := flag.String("display-name", "平台管理员", "display name")
-	password := flag.String("password", "", "initial password; defaults to BOOTSTRAP_ADMIN_PASSWORD, APP_ADMIN_PASSWORD, or 12345678")
+	password := flag.String("password", "", "initial password; prefer injecting BOOTSTRAP_ADMIN_PASSWORD")
 	passwordOutput := flag.String("password-output", "", "optional private new file for initial password")
 	platform := flag.Bool("platform-super-admin", false, "grant platform super admin")
 	flag.Parse()
@@ -37,13 +37,17 @@ func run() int {
 		return 1
 	}
 	log = configured
+	pass := initialPassword(*password, os.Getenv("BOOTSTRAP_ADMIN_PASSWORD"), c.AdminPassword)
+	if c.Env == "production" && (len(pass) < 16 || pass == "change-me-in-production") {
+		log.Error("production bootstrap requires an explicit strong BOOTSTRAP_ADMIN_PASSWORD of at least 16 bytes")
+		return 1
+	}
 	db, err := database.Open(context.Background(), c)
 	if err != nil {
 		log.Error("database", append(logging.SafeError(err), zap.String("module", "maintenance"), zap.String("event", "maintenance.failed"), zap.String("operation", "database"))...)
 		return 1
 	}
 	defer db.Close()
-	pass := initialPassword(*password, os.Getenv("BOOTSTRAP_ADMIN_PASSWORD"), c.AdminPassword)
 	var secretOutput *os.File
 	if *passwordOutput != "" {
 		secretOutput, err = os.OpenFile(*passwordOutput, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
@@ -100,8 +104,8 @@ func initialPassword(explicit, bootstrap, configured string) string {
 	if password := strings.TrimSpace(explicit); password != "" {
 		return password
 	}
-	if bootstrap != "" {
-		return bootstrap
+	if password := strings.TrimSpace(bootstrap); password != "" {
+		return password
 	}
 	if configured != "" {
 		return configured

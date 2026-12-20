@@ -7,7 +7,6 @@ import { createOrder } from '../../services/orders'
 import { formatAddress, listAddresses, type CustomerAddress } from '../../services/addresses'
 import { mediaUrl } from '../../services/presentation'
 import { demandFilled, type DemandDraftItem } from '../../services/demand'
-import { legalActionsAvailable } from '../../services/legal-config'
 
 const checkoutItemsStorageKey = 'fixpro.checkoutCartItemIds'
 type AppointmentDateOption = { value: string; label: string; selected: boolean }
@@ -148,7 +147,6 @@ protectedPage({
   saveDemandDraft(e: WechatMiniprogram.CustomEvent<{ items: DemandDraftItem[] }>) { this.demandChange(e); this.closeDemand() },
   async submit() {
     if (this.data.loading || this.data.loadError || !this.data.cart.items.length || this.data.submitting || this.data.uploading) return
-    if (!legalActionsAvailable()) { wx.showToast({ title: '正式协议暂未公示，请稍后再试', icon: 'none' }); return }
     const { contactName, contactMobile, serviceAddress, appointmentDate, appointmentSlot } = this.data
     const addressError = !this.data.selectedAddress || contactName.trim().length < 2 || !/^1\d{10}$/.test(contactMobile) || serviceAddress.trim().length < 5 ? '请添加或完善服务地址及联系人' : ''
     const appointmentError = !appointmentDate || !slotDefinitions.some(slot => slot.value === appointmentSlot) ? '请选择预约上门时间' : ''

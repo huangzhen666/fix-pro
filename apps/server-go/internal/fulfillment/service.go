@@ -220,7 +220,7 @@ func (s *Service) AdminWorkOrderDetail(ctx context.Context, p auth.Principal, id
 		out.AssigneeID = fmt.Sprint(aid.Int64)
 	}
 	out.Evidence = []AdminEvidence{}
-	rows, err := s.db.QueryContext(ctx, `SELECT e.id,e.media_id,e.stage,COALESCE(e.work_order_item_id,0),COALESCE(e.unit_no,0),COALESCE(oi.sku_name_snapshot,''),e.customer_visible,m.media_type,m.content_type,e.created_at,e.visit_round FROM work_order_evidence e JOIN media_asset m ON m.org_id=e.org_id AND m.id=e.media_id LEFT JOIN work_order_item wi ON wi.org_id=e.org_id AND wi.id=e.work_order_item_id LEFT JOIN order_item oi ON oi.org_id=wi.org_id AND oi.id=wi.order_item_id WHERE e.org_id=$1 AND e.work_order_id=$2 ORDER BY e.work_order_item_id NULLS LAST,e.unit_no,e.stage,e.created_at,e.id`, p.OrgID, id)
+	rows, err := s.db.QueryContext(ctx, `SELECT e.id,e.media_id,e.stage,COALESCE(e.work_order_item_id,0),COALESCE(e.unit_no,0),COALESCE(oi.sku_name_snapshot,''),e.customer_visible,m.media_type,m.content_type,e.created_at,e.visit_round FROM work_order_evidence e JOIN media_asset m ON m.org_id=e.org_id AND m.id=e.media_id AND m.status='READY' LEFT JOIN work_order_item wi ON wi.org_id=e.org_id AND wi.id=e.work_order_item_id LEFT JOIN order_item oi ON oi.org_id=wi.org_id AND oi.id=wi.order_item_id WHERE e.org_id=$1 AND e.work_order_id=$2 ORDER BY e.work_order_item_id NULLS LAST,e.unit_no,e.stage,e.created_at,e.id`, p.OrgID, id)
 	if err != nil {
 		return out, err
 	}
@@ -397,7 +397,7 @@ func (s *Service) WorkerWorkOrder(ctx context.Context, p auth.Principal, id int6
 			return out, err
 		}
 		mediaRows.Close()
-		evidenceRows, evidenceErr := s.db.QueryContext(ctx, `SELECT e.id,e.media_id,e.stage,e.unit_no,m.media_type FROM work_order_evidence e JOIN media_asset m ON m.org_id=e.org_id AND m.id=e.media_id WHERE e.org_id=$1 AND e.work_order_id=$2 AND e.work_order_item_id=$3 AND e.visit_round=(SELECT visit_round FROM work_order WHERE id=e.work_order_id AND org_id=e.org_id) AND e.unit_no IS NOT NULL ORDER BY e.unit_no,e.stage,e.created_at,e.id`, p.OrgID, id, itemData.workOrderItemID)
+		evidenceRows, evidenceErr := s.db.QueryContext(ctx, `SELECT e.id,e.media_id,e.stage,e.unit_no,m.media_type FROM work_order_evidence e JOIN media_asset m ON m.org_id=e.org_id AND m.id=e.media_id AND m.status='READY' WHERE e.org_id=$1 AND e.work_order_id=$2 AND e.work_order_item_id=$3 AND e.visit_round=(SELECT visit_round FROM work_order WHERE id=e.work_order_id AND org_id=e.org_id) AND e.unit_no IS NOT NULL ORDER BY e.unit_no,e.stage,e.created_at,e.id`, p.OrgID, id, itemData.workOrderItemID)
 		if evidenceErr != nil {
 			return out, evidenceErr
 		}
@@ -427,7 +427,7 @@ func (s *Service) WorkerWorkOrder(ctx context.Context, p auth.Principal, id int6
 		out.Items = append(out.Items, item)
 	}
 	out.Evidence = []CustomerEvidence{}
-	rows, err := s.db.QueryContext(ctx, `SELECT e.id,e.media_id,e.stage,e.created_at,m.media_type,e.visit_round FROM work_order_evidence e JOIN media_asset m ON m.org_id=e.org_id AND m.id=e.media_id WHERE e.org_id=$1 AND e.work_order_id=$2 ORDER BY e.created_at`, p.OrgID, id)
+	rows, err := s.db.QueryContext(ctx, `SELECT e.id,e.media_id,e.stage,e.created_at,m.media_type,e.visit_round FROM work_order_evidence e JOIN media_asset m ON m.org_id=e.org_id AND m.id=e.media_id AND m.status='READY' WHERE e.org_id=$1 AND e.work_order_id=$2 ORDER BY e.created_at`, p.OrgID, id)
 	if err != nil {
 		return out, err
 	}
@@ -1530,7 +1530,7 @@ func (s *Service) CustomerOrder(ctx context.Context, p auth.Principal, id int64)
 		if err != nil {
 			return out, err
 		}
-		ers, ee := s.db.QueryContext(ctx, `SELECT e.id,e.media_id,e.stage,COALESCE(e.work_order_item_id,0),COALESCE(e.unit_no,0),COALESCE(oi.sku_name_snapshot,''),e.created_at,m.media_type,e.visit_round FROM work_order_evidence e JOIN media_asset m ON m.org_id=e.org_id AND m.id=e.media_id LEFT JOIN work_order_item wi ON wi.org_id=e.org_id AND wi.id=e.work_order_item_id LEFT JOIN order_item oi ON oi.org_id=wi.org_id AND oi.id=wi.order_item_id WHERE e.org_id=$1 AND e.work_order_id=$2 AND e.customer_visible=true ORDER BY e.work_order_item_id NULLS LAST,e.unit_no,e.stage,e.created_at,e.id`, p.OrgID, workOrderID)
+		ers, ee := s.db.QueryContext(ctx, `SELECT e.id,e.media_id,e.stage,COALESCE(e.work_order_item_id,0),COALESCE(e.unit_no,0),COALESCE(oi.sku_name_snapshot,''),e.created_at,m.media_type,e.visit_round FROM work_order_evidence e JOIN media_asset m ON m.org_id=e.org_id AND m.id=e.media_id AND m.status='READY' LEFT JOIN work_order_item wi ON wi.org_id=e.org_id AND wi.id=e.work_order_item_id LEFT JOIN order_item oi ON oi.org_id=wi.org_id AND oi.id=wi.order_item_id WHERE e.org_id=$1 AND e.work_order_id=$2 AND e.customer_visible=true ORDER BY e.work_order_item_id NULLS LAST,e.unit_no,e.stage,e.created_at,e.id`, p.OrgID, workOrderID)
 		if ee != nil {
 			return out, ee
 		}

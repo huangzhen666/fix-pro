@@ -33,20 +33,21 @@ func setProductionConfig(t *testing.T) {
 	}
 }
 
-func TestProductionAllowsDefaultBootstrapPassword(t *testing.T) {
+func TestProductionDoesNotUseLocalPasswordFallback(t *testing.T) {
 	setProductionConfig(t)
 	c, err := Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.AdminPassword != DefaultAdminPassword {
-		t.Fatal("production should support the default initial password")
+	if c.AdminPassword != "" {
+		t.Fatal("production must not supply a default administrator password")
 	}
 }
 
 func TestProductionGuards(t *testing.T) {
 	for _, tc := range []struct{ name, key, value, want string }{
 		{"forbidden password", "APP_ADMIN_PASSWORD", "change-me-in-production", "default admin password"},
+		{"forbidden local default", "APP_ADMIN_PASSWORD", DefaultAdminPassword, "default admin password"},
 		{"local storage", "MEDIA_DRIVER", "local", "local media driver"},
 		{"legacy unsupported driver", "MEDIA_DRIVER", "s3", "MEDIA_DRIVER must be local or oss"},
 		{"database TLS", "DB_DSN", "postgres://test@db/fix_pro?sslmode=disable", "database TLS"},

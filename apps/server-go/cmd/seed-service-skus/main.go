@@ -16,13 +16,18 @@ import (
 
 func main() {
 	demo := flag.Bool("demo", false, "fill test parameters; only databases ending in _test")
+	cleaning := flag.Bool("launch-cleaning", false, "prepare only the full-home cleaning launch draft")
 	flag.Parse()
-	if e := run(*demo); e != nil {
+	if *demo && *cleaning {
+		fmt.Fprintln(os.Stderr, "choose either -demo or -launch-cleaning")
+		os.Exit(2)
+	}
+	if e := run(*demo, *cleaning); e != nil {
 		fmt.Fprintln(os.Stderr, e)
 		os.Exit(1)
 	}
 }
-func run(demo bool) error {
+func run(demo, cleaning bool) error {
 	c, e := config.Load()
 	if e != nil {
 		return e
@@ -47,6 +52,12 @@ func run(demo bool) error {
 	}
 	if _, e = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(130020)`); e != nil {
 		return e
+	}
+	if cleaning {
+		if e = seedCleaning(ctx, tx, c.CustomerOrgID); e != nil {
+			return e
+		}
+		return tx.Commit()
 	}
 	for _, sample := range catalog.Examples() {
 		price := int64(0)

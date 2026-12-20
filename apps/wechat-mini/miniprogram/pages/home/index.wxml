@@ -7,7 +7,6 @@
   <view class="search-sticky">
     <view class="search" bindtap="openSearch" role="button" aria-label="搜索维修服务"><image src="/assets/icons/search.svg" mode="aspectFit"/><text>搜索服务，如漏水检测</text></view>
   </view>
-  <navigator class="business-disclosure" url="/pages/legal/index?document=operator">经营主体与资质 ›</navigator>
   <view wx:if="{{loading && !categories.length}}" class="state-card"><view class="state-title">正在为你加载服务…</view><view class="state-description">稍等一下，马上就好</view></view>
   <view wx:elif="{{error}}" class="state-card"><view class="state-title">{{error}}</view><button class="retry-button" bindtap="load">重新加载</button></view>
   <block wx:else>

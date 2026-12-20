@@ -7,7 +7,35 @@ function load(file,wx,dependencies={}){const module={exports:{}};const source=ts
 const path='apps/wechat-mini/miniprogram/services/payment.ts'
 const overview={required:true,status:'UNPAID',totalAmount:100,paidAmount:0,refundedAmount:0,refundReserved:0,payments:[],mockEnabled:true,wechatEnabled:false}
 function service({tools=true,url='http://localhost:8080',state=overview,outcome=0,wx={}}={}){const calls=[];const request=async r=>{calls.push(r);if(r.method==='GET')return state;if(r.url.endsWith('/mock'))return {accepted:true};return {payment:{channel:r.data.channel},ticket:'ticket',cloudEnv:'env',cloudFunction:'actual-fn'}};return {calls,api:load(path,{showActionSheet:o=>o.success({tapIndex:outcome}),...wx},{'./request':{request},'../config/env':{isDevtools:()=>tools,getApiBaseUrl:()=>url}})}}
-test('develop device selection distinguishes simulator and phone and fails closed',()=>{let platform='devtools';const wx={getDeviceInfo:()=>({platform}),getAccountInfoSync:()=>({miniProgram:{envVersion:'develop'}})};const env=load('apps/wechat-mini/miniprogram/config/env.ts',wx);assert.equal(env.getApiBaseUrl(),'http://localhost:8080');platform='ios';assert.match(env.getApiBaseUrl(),/^https:/);wx.getDeviceInfo=()=>{throw Error('unknown')};assert.equal(env.isDevtools(),false);assert.match(env.getApiBaseUrl(),/^https:/)})
+test('both apps use the configured simulator API, with a localhost fallback', () => {
+  let platform = 'devtools', version = 'develop'
+  const wx = {getDeviceInfo: () => ({platform}), getAccountInfoSync: () => ({miniProgram: {envVersion: version}})}
+  const dependencies = {'./deployment': {deployment: {trial: 'https://staging.test.invalid', release: 'https://api.test.invalid'}}}
+  for (const app of ['wechat-mini', 'wechat-worker-mini']) {
+    const file = `apps/${app}/miniprogram/config/env.ts`
+    const env = load(file, wx, dependencies)
+    const override = load(file, wx, {'./deployment': {
+      deployment: {...dependencies['./deployment'].deployment, devtools: 'https://devtools-api.test.invalid'},
+    }})
+    platform = 'devtools'; version = 'develop'
+    assert.equal(env.getApiBaseUrl(), 'http://localhost:8080')
+    assert.equal(override.getApiBaseUrl(), 'https://devtools-api.test.invalid')
+    platform = 'ios'
+    assert.equal(env.getApiBaseUrl(), 'https://staging.test.invalid')
+    assert.equal(override.getApiBaseUrl(), 'https://staging.test.invalid')
+    version = 'release'; platform = 'devtools'
+    assert.equal(env.getApiBaseUrl(), 'https://api.test.invalid')
+    assert.equal(override.getApiBaseUrl(), 'https://api.test.invalid')
+    assert.throws(() => load(file, wx, {'./deployment': {deployment: {}}}).getApiBaseUrl(), /服务地址暂未配置/)
+  }
+})
+test('release config rejects local and placeholder hosts', () => {
+  const {origin} = require('./configure-mini-release.cjs')
+  for (const url of ['http://example.cn', 'https://api.example.com', 'https://127.0.0.1', 'https://localhost', 'https://api.company.com/v1']) {
+    assert.throws(() => origin(url, '正式 API'))
+  }
+  assert.equal(origin('https://api.company.com/', '正式 API'), 'https://api.company.com')
+})
 test('explicit local success writes mock transaction and never opens real cashier',async()=>{const s=service({wx:{requestPayment:()=>{throw Error('real payment must not run')}}});await s.api.payOrder('1');assert.equal(s.calls[1].data.channel,'MOCK');assert.equal(s.calls[2].data.outcome,'SUCCESS')})
 test('simulated cancel, failure and pending never report paid',async()=>{for(const outcome of [1,2,3]){const s=service({outcome});await assert.rejects(()=>s.api.payOrder('1'));assert.notEqual(s.calls[2].data.outcome,'SUCCESS')}})
 test('disabled simulator and remote services never silently enable mock',async()=>{for(const options of [{state:{...overview,mockEnabled:false}},{url:'https://api.example.com'}]){const s=service(options);await assert.rejects(()=>s.api.payOrder('1'));assert.equal(s.calls.length,1)}})

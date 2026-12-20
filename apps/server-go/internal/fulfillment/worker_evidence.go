@@ -54,7 +54,7 @@ func (s *Service) writeWorkerEvidence(ctx context.Context, p auth.Principal, id,
 		return httpx.E("RESOURCE_VERSION_CONFLICT", "工单已更新，请刷新后重试", 409)
 	}
 	var accessible bool
-	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM media_asset WHERE org_id=$1 AND id=$2 AND owner_type='WORK_ORDER' AND owner_id=$3 AND purpose='WORK_ORDER_EVIDENCE' AND status='READY')`, p.OrgID, req.MediaID, id).Scan(&accessible); err != nil {
+	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM media_asset WHERE org_id=$1 AND id=$2 AND owner_type='WORK_ORDER' AND owner_id=$3 AND purpose='WORK_ORDER_EVIDENCE' AND status='READY' FOR SHARE)`, p.OrgID, req.MediaID, id).Scan(&accessible); err != nil {
 		return err
 	}
 	if !accessible {

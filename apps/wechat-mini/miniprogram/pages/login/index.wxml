@@ -2,16 +2,9 @@
   <view class="login-brand"><image src="../../assets/brand/logo-small.png" mode="aspectFit"/><text>灵狸护家</text></view>
   <view class="title">手机号快捷登录</view>
   <view class="hint">未注册手机号将自动创建账号</view>
-  <button wx:if="{{termsAccepted && legalReady}}" class="login-button" type="primary" open-type="getPhoneNumber" bindgetphonenumber="login" disabled="{{busy}}" loading="{{busy}}">{{busy ? '登录中…' : '手机号快捷登录'}}</button>
-  <button wx:else class="login-button" type="primary" bindtap="promptTerms">手机号快捷登录</button>
+  <view class="links">登录即表示你同意<text bindtap="terms">《用户协议》</text>。个人信息处理方式见<text bindtap="privacy">《隐私协议》</text>。</view>
+  <button class="login-button" type="primary" open-type="getPhoneNumber" bindgetphonenumber="login" disabled="{{busy}}" loading="{{busy}}">{{busy ? '登录中…' : '手机号快捷登录'}}</button>
   <view wx:if="{{error}}" class="error">{{error}}</view>
-  <view class="links">
-    <view class="terms-row">
-      <checkbox-group bindchange="acceptTerms"><label><checkbox value="terms" checked="{{termsAccepted}}" disabled="{{busy || !legalReady}}" color="#173E61"/>我已阅读并同意</label></checkbox-group>
-      <text bindtap="terms">《用户服务协议》</text>
-    </view>
-    <text class="privacy-entry" bindtap="privacy">《隐私保护指引》</text>
-  </view>
   <button class="browse-button" bindtap="browse" disabled="{{busy || showPrivacy}}">暂不登录，继续浏览</button>
   <view class="hint">取消授权后仍可浏览公开服务</view>
 </view>

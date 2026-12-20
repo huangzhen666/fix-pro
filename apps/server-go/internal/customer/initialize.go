@@ -12,11 +12,41 @@ import (
 
 var cleanupTables = []string{"customer_session", "customer_wechat_identity", "customer_address", "shopping_cart_item_media", "shopping_cart_item", "shopping_cart", "customer_rating", "customer_acceptance", "internal_review", "work_order_evidence", "work_order_event", "work_order_assignment_history", "work_order_status_history", "work_order_item", "customer_service_confirmation", "completion_submission", "work_order", "order_item_media", "order_item", "order_status_history", "customer_order", "customer"}
 
+const customerInitLock = `SELECT pg_advisory_xact_lock(111016)`
+
 type InitReport struct {
 	Database  string           `json:"database"`
 	Counts    map[string]int64 `json:"counts"`
 	Objects   []string         `json:"objects"`
 	Completed bool             `json:"completed"`
+}
+
+// EnablePhoneLogin records readiness without running the legacy test-data
+// cleanup. The same lock serializes it with an in-progress legacy cleanup.
+func EnablePhoneLogin(ctx context.Context, db *sql.DB, orgID int64) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, customerInitLock); err != nil {
+		return err
+	}
+	var activeOrg int64
+	err = tx.QueryRowContext(ctx, `SELECT id FROM organization WHERE id=$1 AND status='ACTIVE' FOR SHARE`, orgID).Scan(&activeOrg)
+	if err == sql.ErrNoRows {
+		return errors.New("customer login organization does not exist or is inactive")
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO customer_initialization(name) VALUES ('customer-auth-v1')
+		ON CONFLICT (name) DO NOTHING
+	`); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func Initialize(ctx context.Context, db *sql.DB, root string, execute, retry bool) (InitReport, error) {
@@ -26,7 +56,7 @@ func Initialize(ctx context.Context, db *sql.DB, root string, execute, retry boo
 		return out, e
 	}
 	defer tx.Rollback()
-	if _, e = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(111016)`); e != nil {
+	if _, e = tx.ExecContext(ctx, customerInitLock); e != nil {
 		return out, e
 	}
 	if e = tx.QueryRowContext(ctx, `SELECT current_database()`).Scan(&out.Database); e != nil {

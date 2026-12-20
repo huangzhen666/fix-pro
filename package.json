@@ -19,7 +19,9 @@
     "mini:test:checkout": "node --test scripts/test-mini-checkout.cjs",
     "mini:test:payment": "node --test scripts/test-mini-payment.cjs deploy/cloudbase/payment-bridge/test.cjs",
     "mini:test:orders": "node --test scripts/test-mini-order-lifecycle.cjs",
-    "mini:worker:test": "node --test scripts/test-mini-worker.cjs"
+    "mini:worker:test": "node --test scripts/test-mini-worker.cjs",
+    "release:configure": "node scripts/configure-mini-release.cjs --write",
+    "release:check": "node scripts/configure-mini-release.cjs --check"
   },
   "engines": {
     "node": ">=24"

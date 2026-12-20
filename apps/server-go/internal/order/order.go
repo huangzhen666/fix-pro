@@ -397,7 +397,7 @@ func (s *Service) Create(ctx context.Context, p auth.Principal, key string, w Wr
 				}
 				seen[mid] = true
 				var kind string
-				if e = tx.QueryRowContext(ctx, `SELECT media_type FROM media_asset WHERE id=$1 AND org_id=$2 AND owner_type='CUSTOMER' AND owner_id=$3 AND purpose='DEMAND_EVIDENCE' AND status='READY'`, mid, p.OrgID, p.SubjectID).Scan(&kind); e != nil {
+				if e = tx.QueryRowContext(ctx, `SELECT media_type FROM media_asset WHERE id=$1 AND org_id=$2 AND owner_type='CUSTOMER' AND owner_id=$3 AND purpose='DEMAND_EVIDENCE' AND status='READY' FOR SHARE`, mid, p.OrgID, p.SubjectID).Scan(&kind); e != nil {
 					return Result{}, httpx.E("MEDIA_ACCESS_DENIED", "需求媒体不可用", 403)
 				}
 				if kind == "IMAGE" {
@@ -415,7 +415,7 @@ func (s *Service) Create(ctx context.Context, p auth.Principal, key string, w Wr
 				}
 			}
 		} else {
-			if _, e = tx.ExecContext(ctx, `INSERT INTO order_item_media(org_id,order_item_id,media_id,media_type,sort_order) SELECT cim.org_id,$1,cim.media_id,m.media_type,cim.sort_order FROM shopping_cart_item_media cim JOIN media_asset m ON m.id=cim.media_id AND m.org_id=cim.org_id WHERE cim.org_id=$2 AND cim.cart_item_id=$3`, itemID, p.OrgID, x.id); e != nil {
+			if _, e = tx.ExecContext(ctx, `INSERT INTO order_item_media(org_id,order_item_id,media_id,media_type,sort_order) SELECT cim.org_id,$1,cim.media_id,m.media_type,cim.sort_order FROM shopping_cart_item_media cim JOIN media_asset m ON m.id=cim.media_id AND m.org_id=cim.org_id AND m.status='READY' WHERE cim.org_id=$2 AND cim.cart_item_id=$3 FOR SHARE OF m`, itemID, p.OrgID, x.id); e != nil {
 				return Result{}, e
 			}
 		}
@@ -542,7 +542,7 @@ func (s *Service) Repeat(ctx context.Context, p auth.Principal, orderID int64) (
 		if e != nil {
 			return RepeatResult{}, e
 		}
-		if _, e = tx.ExecContext(ctx, `INSERT INTO shopping_cart_item_media(org_id,cart_item_id,media_id,sort_order) SELECT $1,$2,oim.media_id,oim.sort_order FROM order_item_media oim WHERE oim.org_id=$1 AND oim.order_item_id=$3 ON CONFLICT (org_id,cart_item_id,media_id) DO NOTHING`, p.OrgID, cartItemID, item.orderItemID); e != nil {
+		if _, e = tx.ExecContext(ctx, `INSERT INTO shopping_cart_item_media(org_id,cart_item_id,media_id,sort_order) SELECT $1,$2,oim.media_id,oim.sort_order FROM order_item_media oim JOIN media_asset m ON m.id=oim.media_id AND m.org_id=oim.org_id AND m.status='READY' WHERE oim.org_id=$1 AND oim.order_item_id=$3 FOR SHARE OF m ON CONFLICT (org_id,cart_item_id,media_id) DO NOTHING`, p.OrgID, cartItemID, item.orderItemID); e != nil {
 			return RepeatResult{}, e
 		}
 	}

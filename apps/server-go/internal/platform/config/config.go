@@ -46,10 +46,13 @@ func Load() (Config, error) {
 		DBMaxOpen: envInt("DB_MAX_OPEN_CONNS", 20), DBMaxIdle: envInt("DB_MAX_IDLE_CONNS", 5),
 		MediaDriver: env("MEDIA_DRIVER", "local"), MediaLocalRoot: env("MEDIA_LOCAL_ROOT", os.TempDir()+"/fixpro-media"),
 		MediaOSS:      LoadMediaOSS(),
-		AdminUsername: env("APP_ADMIN_USERNAME", "admin"), AdminPassword: env("APP_ADMIN_PASSWORD", DefaultAdminPassword),
+		AdminUsername: env("APP_ADMIN_USERNAME", "admin"), AdminPassword: strings.TrimSpace(os.Getenv("APP_ADMIN_PASSWORD")),
 		AdminBasicCompat: envBool("APP_ADMIN_BASIC_COMPAT", false), AdminCookieSecure: envBool("APP_ADMIN_COOKIE_SECURE", false),
 		WorkerDevTokenEnabled: envBool("WORKER_DEV_TOKEN_ENABLED", false),
 		CORSAllowedOrigins:    split(env("CORS_ALLOWED_ORIGINS", "http://localhost:5173")), ShutdownTimeout: 15 * time.Second,
+	}
+	if c.Env == "local" && c.AdminPassword == "" {
+		c.AdminPassword = DefaultAdminPassword
 	}
 	c.BookingSlotLimit = envInt("BOOKING_SLOT_LIMIT", 0)
 	if c.BookingSlotLimit < 0 {
@@ -85,7 +88,7 @@ func Load() (Config, error) {
 		if c.WechatAppID == "" || c.WechatSecret == "" || c.MobileEncryptionKey == "" || c.MobileHashKey == "" {
 			return Config{}, errors.New("production customer login configuration required")
 		}
-		if c.AdminPassword == "change-me-in-production" {
+		if c.AdminPassword == DefaultAdminPassword || c.AdminPassword == "change-me-in-production" {
 			return Config{}, errors.New("production default admin password is forbidden")
 		}
 		if c.MediaDriver == "local" {

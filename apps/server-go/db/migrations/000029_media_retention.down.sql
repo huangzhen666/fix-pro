@@ -1,0 +1,10 @@
+DROP FUNCTION media_retention_due(BIGINT,BIGINT);
+DROP FUNCTION media_retention_order_ids(BIGINT,BIGINT);
+DROP INDEX idx_previous_evidence_retention;
+DROP INDEX idx_evidence_media_retention;
+DROP INDEX idx_order_media_retention;
+DROP INDEX idx_cart_media_retention;
+DROP INDEX idx_media_retention_retry;
+DROP INDEX idx_media_retention_candidates;
+ALTER TABLE media_asset DROP COLUMN retention_expired_at;
+ALTER TABLE customer_order DROP COLUMN media_retention_hold_reason;
