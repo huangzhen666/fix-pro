@@ -54,7 +54,7 @@ export default function AdminRolesPage() {
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState<Role | undefined>()
   const [selectedPermissions, setSelectedPermissions] = useState<string[]>([])
-  const [form] = Form.useForm()
+  const [form] = Form.useForm<Pick<Role, 'name' | 'description'>>()
   const roles = useQuery({ queryKey: ['admin-roles'], queryFn: () => apiRequest<Role[]>('/api/v1/admin/roles') })
   const permissions = useQuery({ queryKey: ['admin-permissions'], queryFn: () => apiRequest<Permission[]>('/api/v1/admin/permissions') })
 
@@ -84,8 +84,19 @@ export default function AdminRolesPage() {
   }
 
   async function save() {
-    try { const values = await form.validateFields(); await apiRequest(editing ? `/api/v1/admin/roles/${editing.id}` : '/api/v1/admin/roles', { method: editing ? 'PUT' : 'POST', body: JSON.stringify({ ...values, permissionCodes: selectedPermissions, version: editing?.version ?? 0 }) }); message.success(editing ? '角色已更新' : '角色已创建'); closeEditor(); qc.invalidateQueries({ queryKey: ['admin-roles'] }) }
-    catch (e) { if (e instanceof Error) message.error(e.message) }
+    try {
+      const { name, description } = await form.validateFields()
+      const payload = { name, description, permissionCodes: selectedPermissions }
+      await apiRequest(editing ? `/api/v1/admin/roles/${editing.id}` : '/api/v1/admin/roles', {
+        method: editing ? 'PUT' : 'POST',
+        body: JSON.stringify(editing ? { ...payload, version: editing.version } : payload),
+      })
+      message.success(editing ? '角色已更新' : '角色已创建')
+      closeEditor()
+      qc.invalidateQueries({ queryKey: ['admin-roles'] })
+    } catch (e) {
+      if (e instanceof Error) message.error(e.message)
+    }
   }
   async function edit(row: Role) {
     try { const detail = await apiRequest<Role & { permissionCodes: string[] }>(`/api/v1/admin/roles/${row.id}`); setEditing(detail); setSelectedPermissions(detail.permissionCodes ?? []); form.setFieldsValue(detail); setOpen(true) } catch (e) { if (e instanceof Error) message.error(e.message) }
